@@ -1,0 +1,110 @@
+{
+  "project": {
+    "name": "gpu-router"
+  },
+  "router": {
+    "region": "us-east-1",
+    "instanceType": "m8g.large",
+    "port": 8080,
+    "scaling": {
+      "min": 1,
+      "max": 4,
+      "cpuTargetPercent": 50
+    },
+    "clients": [
+      "voxcpm-tts"
+    ]
+  },
+  "hub": {
+    "network": {
+      "mode": "new",
+      "cidr": "10.60.0.0/16"
+    }
+  },
+  "services": [
+    {
+      "name": "voxcpm-tts",
+      "port": 8000,
+      "health": "/ready",
+      "maxPerMachine": 128,
+      "firstByteTargetMs": 300,
+      "limits": {
+        "g7.2xlarge": 25,
+        "g7e.2xlarge": 40
+      },
+      "host": {
+        "setupScript": "examples/voxcpm-tts/gpu-setup.sh",
+        "ami": {
+          "owner": "amazon",
+          "name": "Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 26.04) *",
+          "architecture": "x86_64"
+        },
+        "rootVolumeGb": 150,
+        "env": {
+          "NANOVLLM_REPO_REF": "main"
+        }
+      }
+    }
+  ],
+  "regions": [
+    {
+      "key": "virginia",
+      "region": "us-east-1",
+      "priority": 0,
+      "network": {
+        "mode": "hub"
+      }
+    },
+    {
+      "key": "ohio",
+      "region": "us-east-2",
+      "priority": 10,
+      "network": {
+        "mode": "new",
+        "cidr": "10.62.0.0/16"
+      }
+    },
+    {
+      "key": "frankfurt",
+      "region": "eu-central-1",
+      "priority": 20,
+      "network": {
+        "mode": "new",
+        "cidr": "10.61.0.0/16"
+      }
+    }
+  ],
+  "fleets": [
+    {
+      "service": "voxcpm-tts",
+      "region": "virginia",
+      "types": {
+        "g7.2xlarge": {
+          "max": 2
+        }
+      }
+    },
+    {
+      "service": "voxcpm-tts",
+      "region": "ohio",
+      "types": {
+        "g7e.2xlarge": {
+          "max": 2
+        }
+      }
+    },
+    {
+      "service": "voxcpm-tts",
+      "region": "frankfurt",
+      "types": {
+        "g7.2xlarge": {
+          "max": 2
+        },
+        "g7e.2xlarge": {
+          "max": 2
+        }
+      }
+    }
+  ],
+  "registrations": []
+}

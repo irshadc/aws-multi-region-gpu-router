@@ -1,0 +1,40 @@
+// Per-second test (burst / paced) results: progress, throughput and p50 / p95 / p99 against the run targets.
+import { esc } from '/js/format.js';
+
+const MODE_LABELS = { burst: 'Send: N at once every second', paced: 'Fill: N spread over every second' };
+const num = (value, digits = 0) => (value == null ? '—' : value.toFixed(digits));
+
+export function createRateRun({ panel, title, stats, rows }) {
+  function render(run) {
+    panel.hidden = !run;
+    if (!run) return;
+    title.textContent = `Per-second test · ${MODE_LABELS[run.mode] ?? run.mode} · ${run.rate} req/s for ${run.duration_s} s · ${run.phase}`;
+    const stat = (label, value, cls = '') => `<div class="stat ${cls}">${esc(label)}<strong>${esc(value)}</strong></div>`;
+    const finished = run.phase === 'done' || (run.phase === 'stopped' && run.in_flight === 0);
+    stats.innerHTML = [
+      stat('Sent', `${run.sent} / ${run.scheduled}`),
+      stat('In flight', run.in_flight),
+      stat('Completed', run.completed),
+      stat('Failed', run.failed, run.failed ? 'bad' : ''),
+      stat('Completed / s', num(run.completed_per_s, 2)),
+      stat('Wall clock s', num(run.wall_s, 1)),
+      stat('Audio mean s', num(run.audio_s_mean, 2)),
+      stat('Chars mean', num(run.chars_mean)),
+      stat('Targets', finished ? (run.passed ? 'Pass' : 'Fail') : 'Running', finished ? (run.passed ? 'ok' : 'bad') : ''),
+    ].join('');
+    const t = run.targets;
+    const line = (label, metric, digits, target, limit) => {
+      const miss = limit != null && metric.p99 != null && metric.p99 >= limit;
+      return `<tr><td>${esc(label)}</td><td>${num(metric.p50, digits)}</td><td>${num(metric.p95, digits)}</td>`
+        + `<td class="${limit == null ? '' : miss ? 'bad' : 'ok'}"><strong>${num(metric.p99, digits)}</strong></td><td>${esc(target)}</td></tr>`;
+    };
+    rows.innerHTML = [
+      line('TTFB ms (router first byte)', run.ttfb_ms, 0, `p99 < ${t.ttfb_p99_ms}`, t.ttfb_p99_ms),
+      line('GPU TTFB ms', run.gpu_ttfb_ms, 0, '—'),
+      line('Latency ms (last byte)', run.latency_ms, 0, '—'),
+      line('RTF', run.rtf, 3, `p99 < ${t.rtf_p99}`, t.rtf_p99),
+      line('Continuation RTF', run.rtf_continuation, 3, '—'),
+    ].join('');
+  }
+  return { render };
+}

@@ -7,6 +7,7 @@ import { CfnOutput, Stack, StackProps } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
 import { cidrsOverlap, FleetRegion } from '../config/fleet-config';
+import { pascal } from '../config/naming';
 
 export const NACL_RULE_BASE = 150;
 const EPHEMERAL_PORTS = { from: 1024, to: 65535 };
@@ -83,7 +84,8 @@ export class GpuNetStack extends Stack {
     }
 
     const gpuSg = new ec2.CfnSecurityGroup(this, 'GpuSecurityGroup', {
-      groupDescription: `${props.prefix} GPU ${entry.key}: service ports from the hub only`,
+      // A description change replaces the security group, so this text must never change once deployed.
+      groupDescription: `${pascal(props.prefix)} GPU ${entry.key}: service ports from the hub only`,
       vpcId,
       securityGroupIngress: props.ports.map(port => ({
         ipProtocol: 'tcp', fromPort: port, toPort: port, cidrIp: hub.cidr, description: `service port ${port} from the router hub`,

@@ -2,7 +2,7 @@
 // (or two copies of this sample) can live in one account without clashing.
 import { typeShort } from './fleet-config';
 
-const pascal = (name: string) => name.split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('');
+export const pascal = (name: string) => name.split('-').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('');
 
 export interface Names {
   readonly prefix: string;

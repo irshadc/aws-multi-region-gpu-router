@@ -125,6 +125,59 @@ test('starting a rate run stops closed-loop workers; rate 0 stops the run', asyn
   assert.ok(run.sent < 150, `sent ${run.sent}`);
 });
 
+const ENCODED = { prompt_latents_base64: 'AAAAAA==', feat_dim: 64, latents_dtype: 'float32', sample_rate: 16000, channels: 1 };
+const encoder = (reply = { body: JSON.stringify(ENCODED) }) => ({ routes: { '/encode_latents': reply } });
+const clip = Buffer.from('RIFF-fake-wav').toString('base64');
+
+test('the same Play and load buttons work text only and with a reference voice', async () => {
+  const { machines, router, client } = await setup([encoder()]);
+  const bodies = () => machines[0].state.requests.filter(r => r.url === '/generate').map(r => JSON.parse(r.body));
+  await (await send(router, JSON.stringify({ text: 'plain' }))).arrayBuffer();
+  assert.deepEqual(bodies().at(-1), { target_text: 'plain' }, 'text only: zero-shot');
+
+  const set = await send(router, JSON.stringify({ mode: 'voice', wav_base64: clip, wav_format: 'wav', prompt_text: ' hello ' }), '/v1/voice');
+  assert.equal(set.status, 200);
+  assert.equal((await json(set)).mode, 'voice');
+  const encode = machines[0].state.requests.find(r => r.url === '/encode_latents');
+  assert.deepEqual(JSON.parse(encode.body), { wav_base64: clip, wav_format: 'wav' }, 'the clip is encoded once through the router');
+
+  await (await send(router, JSON.stringify({ text: 'cloned' }))).arrayBuffer();
+  assert.deepEqual(bodies().at(-1), { target_text: 'cloned', prompt_latents_base64: 'AAAAAA==', prompt_text: 'hello' });
+  await send(router, JSON.stringify({ mode: 'burst', rate: 2, duration_s: 1 }), '/v1/load', 'PUT');
+  await waitFor(() => client.load.status().run?.phase === 'done', 5000);
+  assert.ok(bodies().slice(-2).every(b => b.prompt_latents_base64 === 'AAAAAA=='), 'load uses the voice too');
+  assert.equal(router.snapshot().clients[CLIENT_NAME].voice.mode, 'voice');
+
+  await send(router, JSON.stringify({ mode: 'text' }), '/v1/voice');
+  await (await send(router, JSON.stringify({ text: 'plain again' }))).arrayBuffer();
+  assert.deepEqual(bodies().at(-1), { target_text: 'plain again' });
+  assert.deepEqual(await json(await fetch(`${router.base}/v1/voice`)), { mode: 'text' });
+});
+
+test('a bad clip is 422; an encoder error is 502 and keeps the previous voice', async () => {
+  const { router } = await setup([encoder({ status: 500, body: '{"detail":"cannot decode"}' })]);
+  for (const bad of [{ mode: 'voice', wav_base64: 'not base64!', wav_format: 'wav', prompt_text: 'x' },
+    { mode: 'voice', wav_base64: clip, wav_format: 'exe', prompt_text: 'x' }, { mode: 'voice', wav_base64: clip, wav_format: 'wav' },
+    { mode: 'sing' }, { mode: 'text', extra: 1 }]) {
+    assert.equal((await send(router, JSON.stringify(bad), '/v1/voice')).status, 422, JSON.stringify(bad));
+  }
+  const failed = await send(router, JSON.stringify({ mode: 'voice', wav_base64: clip, wav_format: 'wav', prompt_text: 'hi' }), '/v1/voice');
+  assert.equal(failed.status, 502);
+  assert.match((await failed.json()).error.message, /encode_latents/);
+  assert.deepEqual(await json(await fetch(`${router.base}/v1/voice`)), { mode: 'text' });
+});
+
+test('a per-second run reports p50 / p95 / p99 for every router mid step', async () => {
+  const { router, client } = await setup([{}]);
+  await send(router, JSON.stringify({ mode: 'paced', rate: 4, duration_s: 1 }), '/v1/load', 'PUT');
+  await waitFor(() => client.load.status().run?.phase === 'done', 5000);
+  const { steps } = client.load.status().run;
+  assert.deepEqual(Object.keys(steps), ['queue_ms', 'select_ms', 'failover_ms', 'connect_ms', 'upstream_headers_ms',
+    'upstream_ttfb_ms', 'first_byte_ms', 'stream_ms', 'total_ms']);
+  for (const field of ['queue_ms', 'upstream_ttfb_ms', 'first_byte_ms', 'total_ms']) assert.ok(steps[field].p99 != null, field);
+  assert.ok(steps.total_ms.p50 >= steps.first_byte_ms.p50);
+});
+
 test('the panel is served at /clients/voxcpm-tts/ only while the client is plugged', async () => {
   const { router } = await setup([{}]);
   // The router serves panels from src/clients/<name>/static, where the deploy copies this folder.

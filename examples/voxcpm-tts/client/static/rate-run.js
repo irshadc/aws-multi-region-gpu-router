@@ -3,8 +3,15 @@ import { esc } from '/js/format.js';
 
 const MODE_LABELS = { burst: 'Send: N at once every second', paced: 'Fill: N spread over every second' };
 const num = (value, digits = 0) => (value == null ? '—' : value.toFixed(digits));
+// Router mid steps (STEP_FIELDS in rate-load.js), in the order they happen.
+export const STEP_LABELS = {
+  queue_ms: 'Queue (wait for a free slot)', select_ms: 'Select machine', failover_ms: 'Failover (failed attempts)',
+  connect_ms: 'Connect to machine', upstream_headers_ms: 'Machine response headers', upstream_ttfb_ms: 'GPU first audio byte',
+  first_byte_ms: 'Router first byte to client', stream_ms: 'Stream (first to last byte)', total_ms: 'Total (last byte)',
+};
 
-export function createRateRun({ panel, title, stats, rows }) {
+// steps: optional <tbody> for the mid-step table.
+export function createRateRun({ panel, title, stats, rows, steps = null }) {
   function render(run) {
     panel.hidden = !run;
     if (!run) return;
@@ -35,6 +42,12 @@ export function createRateRun({ panel, title, stats, rows }) {
       line('RTF', run.rtf, 3, `p99 < ${t.rtf_p99}`, t.rtf_p99),
       line('Continuation RTF', run.rtf_continuation, 3, '—'),
     ].join('');
+    if (steps) {
+      steps.innerHTML = Object.entries(STEP_LABELS).map(([field, label]) => {
+        const s = run.steps?.[field] ?? {};
+        return `<tr><td>${esc(label)}</td><td>${num(s.p50, 1)}</td><td>${num(s.p95, 1)}</td><td>${num(s.p99, 1)}</td></tr>`;
+      }).join('');
+    }
   }
   return { render };
 }

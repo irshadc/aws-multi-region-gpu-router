@@ -9,6 +9,7 @@ const MAX_USERS = 200;       // MAX_LOAD_CONCURRENCY in tts-input.js
 const MAX_RATE = 100;        // MAX_LOAD_RATE
 const MAX_DURATION_S = 300;  // MAX_LOAD_DURATION_S
 const BROWSER_ROWS = 40;
+const MAX_CLIP_BYTES = 3 * 1024 * 1024;  // base64 grows it by a third; the router accepts 4 MB bodies (MAX_VOICE_BYTES)
 
 const TEMPLATE = `
 <section class="panel panel-wide traffic" aria-labelledby="tts-title">
@@ -36,7 +37,21 @@ const TEMPLATE = `
       <button type="button" class="btn" data-el="stop-play" disabled>Stop</button>
     </div>
   </div>
-  <p class="hint">Texts: <span data-el="texts">—</span> sample lines (random in closed loop, file order per second). MP3 from POST /generate.</p>
+  <fieldset class="traffic-controls" data-el="voice-box">
+    <legend>Voice <span class="subtle" data-el="voice-status">text only</span></legend>
+    <label class="check"><input type="radio" name="voice-mode" value="text" data-el="voice-text" checked> Text only (zero-shot voice)</label>
+    <label class="check"><input type="radio" name="voice-mode" value="voice" data-el="voice-ref"> Reference voice</label>
+    <label class="field" data-voice-only hidden><span>Reference clip (wav, flac, mp3, ogg; up to 3 MB)</span>
+      <input data-el="voice-file" type="file" accept=".wav,.flac,.mp3,.ogg,audio/*">
+    </label>
+    <label class="field" data-voice-only hidden><span>What is said in the clip</span>
+      <input data-el="voice-prompt" type="text" maxlength="500" placeholder="Transcript of the reference clip">
+    </label>
+    <div class="actions"><button type="button" class="btn" data-el="voice-apply">Use this voice</button></div>
+  </fieldset>
+  <p class="hint">Play and Start send every request in the chosen voice: text only sends target_text; reference voice also sends the
+    clip's prompt latents (encoded once on a GPU through the router) and its transcript.
+    Texts: <span data-el="texts">—</span> sample lines (random in closed loop, file order per second). MP3 from POST /generate.</p>
   <div class="rate-run" data-el="run" hidden>
     <h3 data-el="run-title">Per-second test</h3>
     <div class="stats" data-el="run-stats" aria-live="polite"></div>
@@ -44,10 +59,20 @@ const TEMPLATE = `
       <thead><tr><th>Metric</th><th>p50</th><th>p95</th><th>p99</th><th>Target</th></tr></thead>
       <tbody data-el="run-rows"></tbody>
     </table></div>
+    <h3>Router mid steps <span class="subtle">(ms, completed requests of this run)</span></h3>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>Step</th><th>p50</th><th>p95</th><th>p99</th></tr></thead>
+      <tbody data-el="run-steps"></tbody>
+    </table></div>
   </div>
+  <h3>Played in the browser <span class="subtle">(ms from the browser sending the request)</span></h3>
   <div class="table-wrap"><table class="data">
-    <thead><tr><th>Request</th><th>Machine</th><th>Status</th><th>Browser first byte</th><th>Router queue</th><th>GPU TTFB</th>
-      <th>Router first byte</th><th>First playable</th><th>Playback start</th><th>Download done</th><th>Playback end</th></tr></thead>
+    <thead><tr><th>Request</th><th>Voice</th><th>Machine</th><th>Status</th>
+      <th title="First MP3 byte read by the page">Browser first byte</th>
+      <th title="Browser first byte minus router first byte: browser, CloudFront, ALB and back">Edge + network</th>
+      <th>Queue</th><th>Select</th><th>Failover</th><th>Connect</th><th>Headers</th><th>GPU TTFB</th><th>Router first byte</th>
+      <th>Stream</th><th>Router total</th>
+      <th>First playable</th><th>Playback start</th><th>Download done</th><th>Playback end</th></tr></thead>
     <tbody data-el="browser-rows"></tbody>
   </table></div>
   <p class="form-error" data-el="error" role="alert"></p>
@@ -60,17 +85,45 @@ export default function mount(container) {
   const browser = new Map();
   let abort = null;
   let running = false;
-  const rateRun = createRateRun({ panel: el('run'), title: el('run-title'), stats: el('run-stats'), rows: el('run-rows') });
+  const rateRun = createRateRun({ panel: el('run'), title: el('run-title'), stats: el('run-stats'), rows: el('run-rows'), steps: el('run-steps') });
   const isRate = () => el('mode').value !== 'closed';
   const stageClass = s => (s === 'completed' ? 'ok' : s === 'failed' ? 'bad' : '');
+  let voiceLabel = 'text';
+  const edgeMs = r => (r.firstByte != null && r.router?.first_byte_ms != null ? r.firstByte - r.router.first_byte_ms : null);
 
   function drawBrowser() {
     el('browser-rows').innerHTML = [...browser.values()].sort((a, b) => b.started - a.started).slice(0, BROWSER_ROWS).map(r => {
       const t = r.router ?? {};
-      return `<tr><td>${esc(r.id.slice(0, 8))}</td><td>${esc(r.machine ?? '—')}</td><td class="${stageClass(r.status)}">${esc(r.status)}</td>`
-        + `<td><strong>${ms(r.firstByte)}</strong></td><td>${ms(t.queue_ms)}</td><td>${ms(t.upstream_ttfb_ms)}</td><td>${ms(t.first_byte_ms)}</td>`
+      const router = ['queue_ms', 'select_ms', 'failover_ms', 'connect_ms', 'upstream_headers_ms', 'upstream_ttfb_ms', 'first_byte_ms',
+        'stream_ms', 'total_ms'].map(f => `<td>${ms(t[f])}</td>`).join('');
+      return `<tr><td>${esc(r.id.slice(0, 8))}</td><td>${esc(r.voice)}</td><td>${esc(r.machine ?? '—')}</td>`
+        + `<td class="${stageClass(r.status)}">${esc(r.status)}</td><td><strong>${ms(r.firstByte)}</strong></td><td>${ms(edgeMs(r))}</td>${router}`
         + `<td>${ms(r.firstPlayable)}</td><td>${ms(r.playbackStart)}</td><td>${ms(r.downloadDone)}</td><td>${ms(r.playbackEnd)}</td></tr>`;
     }).join('');
+  }
+
+  // The chosen voice lives in the router, so Play and Start (and other open dashboards) all use it.
+  async function applyVoice() {
+    el('error').textContent = '';
+    let body = { mode: 'text' };
+    if (el('voice-ref').checked) {
+      const file = el('voice-file').files[0];
+      if (!file) throw new Error('choose a reference clip');
+      if (file.size > MAX_CLIP_BYTES) throw new Error(`the clip is over ${MAX_CLIP_BYTES / 1048576} MB`);
+      const format = file.name.split('.').pop().toLowerCase();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      body = { mode: 'voice', wav_base64: btoa(binary), wav_format: format, prompt_text: el('voice-prompt').value };
+    }
+    el('voice-apply').disabled = true;
+    el('voice-status').textContent = body.mode === 'voice' ? 'encoding the clip on a GPU…' : 'switching…';
+    try {
+      const response = await fetch('/v1/voice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error((await response.json()).error?.message ?? `HTTP ${response.status}`);
+    } finally {
+      el('voice-apply').disabled = false;
+    }
   }
 
   function loadBody() {
@@ -88,7 +141,7 @@ export default function mount(container) {
 
   async function playOnce() {
     const id = crypto.randomUUID().replaceAll('-', '').slice(0, 24);
-    const row = { id, started: performance.now(), status: 'streaming' };
+    const row = { id, started: performance.now(), status: 'streaming', voice: voiceLabel };
     browser.set(id, row);
     drawBrowser();
     el('stop-play').disabled = false;
@@ -118,6 +171,12 @@ export default function mount(container) {
   el('apply').addEventListener('click', () => void setLoad(loadBody()));
   el('stop-load').addEventListener('click', () => void setLoad(isRate() ? { mode: el('mode').value, rate: 0 } : { mode: 'closed', concurrency: 0 }));
   el('play').addEventListener('click', () => { el('error').textContent = ''; void playOnce(); });
+  for (const radio of [el('voice-text'), el('voice-ref')]) {
+    radio.addEventListener('change', () => {
+      for (const node of container.querySelectorAll('[data-voice-only]')) node.hidden = !el('voice-ref').checked;
+    });
+  }
+  el('voice-apply').addEventListener('click', () => applyVoice().catch(error => { el('error').textContent = error.message; }));
   el('stop-play').addEventListener('click', () => {
     abort?.abort();
     el('player').pause();
@@ -128,6 +187,11 @@ export default function mount(container) {
     // snapshot.clients['voxcpm-tts']: { service, load: { target, running, texts_available, run } }
     update(snapshot) {
       const load = snapshot?.load ?? {};
+      const voice = snapshot?.voice ?? { mode: 'text' };
+      voiceLabel = voice.mode === 'voice' ? 'reference' : 'text';
+      el('voice-status').textContent = voice.mode === 'voice'
+        ? `reference voice in use (${Math.round(voice.clip_bytes / 1024)} KB ${voice.format}, "${voice.prompt_text.slice(0, 60)}")`
+        : 'text only in use';
       el('texts').textContent = load.texts_available ?? '—';
       const sending = load.run?.phase === 'sending';
       running = (load.target ?? 0) > 0 || sending;

@@ -38,6 +38,12 @@ export async function fakeMachine(behavior = {}, { host = '127.0.0.1', port = 0 
     const parts = [];
     for await (const chunk of req) parts.push(chunk);
     state.requests.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(parts) });
+    // behavior.routes: { '<path>': { status, contentType, body } } answers that path with a fixed reply.
+    const fixed = state.behavior.routes?.[req.url];
+    if (fixed) {
+      res.writeHead(fixed.status ?? 200, { 'content-type': fixed.contentType ?? 'application/json' });
+      return res.end(fixed.body);
+    }
     const b = state.behavior;
     if (b.status < 200 || b.status >= 300) {
       res.writeHead(b.status, { 'content-type': 'application/json', 'x-upstream-note': 'kept' });

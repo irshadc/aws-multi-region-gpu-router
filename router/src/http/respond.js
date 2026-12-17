@@ -28,12 +28,13 @@ export function sendJson(res, status, payload, headers = {}) {
 export const ok = (res, data, headers) => sendJson(res, 200, { data, error: null }, headers);
 export const fail = (res, status, code, message, headers) => sendJson(res, status, { data: null, error: { code, message } }, headers);
 
-export async function readJson(req) {
+// maxBytes: a test client route may allow more (an uploaded reference clip); router routes use the default.
+export async function readJson(req, maxBytes = config.MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > config.MAX_BODY_BYTES) throw new HttpError(413, 'body_too_large', `body over ${config.MAX_BODY_BYTES} bytes`);
+    if (size > maxBytes) throw new HttpError(413, 'body_too_large', `body over ${maxBytes} bytes`);
     chunks.push(chunk);
   }
   try {

@@ -12,6 +12,7 @@ mkdir -p "$(dirname "$ENV_FILE")"
 cat > "$ENV_FILE" << 'SERVICE_ENV'
 SERVICE_NAME=__SERVICE__
 SERVICE_PORT=__SERVICE_PORT__
+SERVICE_ENV_FILE=/etc/__PREFIX__/service.env
 __SERVICE_ENV__
 SERVICE_ENV
 aws s3 cp '__SETUP_URI__' /opt/__PREFIX__-setup.sh --region '__ARTIFACTS_REGION__' --only-show-errors

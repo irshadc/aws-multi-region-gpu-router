@@ -18,6 +18,12 @@ export function percentile(values, p) {
 export const TARGET_TTFB_P99_MS = 500;
 export const TARGET_RTF_P99 = 1;
 
+// Router timings of one request, in the order they happen (ms from the router receiving it):
+// waiting for a slot, choosing a machine, failed attempts, TCP connect, upstream response headers,
+// upstream first byte, first byte to the client, streaming, total.
+export const STEP_FIELDS = ['queue_ms', 'select_ms', 'failover_ms', 'connect_ms', 'upstream_headers_ms', 'upstream_ttfb_ms',
+  'first_byte_ms', 'stream_ms', 'total_ms'];
+
 const round = (value, digits) => (value == null ? null : Number(value.toFixed(digits)));
 const spread = (values, digits) => ({
   p50: round(percentile(values, 50), digits), p95: round(percentile(values, 95), digits), p99: round(percentile(values, 99), digits),
@@ -45,6 +51,8 @@ export function summarize(results, wallS) {
     rtf_continuation: spread(withAudio.map(r => (r.totalMs - r.firstByteMs) / 1000 / r.audioS), 3),
     audio_s_mean: round(mean(withAudio.map(r => r.audioS)), 2),
     chars_mean: round(mean(ok.map(r => r.chars)), 0),
+    // Router mid steps of completed requests, in request order (see STEP_FIELDS).
+    steps: Object.fromEntries(STEP_FIELDS.map(f => [f, spread(values(r => r.timings?.[f]), 1)])),
     passed: ok.length > 0 && counted.length === ok.length
       && ttfb.p99 < TARGET_TTFB_P99_MS && rtf.p99 != null && rtf.p99 < TARGET_RTF_P99,
   };

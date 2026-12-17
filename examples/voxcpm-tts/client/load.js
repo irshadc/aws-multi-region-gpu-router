@@ -73,7 +73,7 @@ export class LoadController {
     const { outcome, bytes, error, timings: t } = exchange.record;
     return {
       ok: outcome === 'completed', cancelled: outcome === 'cancelled', chars: text.length, error,
-      audioS: audioSeconds(bytes), firstByteMs: t.first_byte_ms, gpuTtfbMs: t.upstream_ttfb_ms, totalMs: t.total_ms,
+      audioS: audioSeconds(bytes), firstByteMs: t.first_byte_ms, gpuTtfbMs: t.upstream_ttfb_ms, totalMs: t.total_ms, timings: t,
     };
   }
 

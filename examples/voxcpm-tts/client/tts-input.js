@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 export const TTS_SERVICE = 'voxcpm-tts';
 export const TTS_PATH = '/generate';
-export const MP3_KBPS = 192;               // the server's default NANOVLLM_MP3_BITRATE_KBPS
+export const MP3_KBPS = 64;                // NANOVLLM_MP3_BITRATE_KBPS in fleet.json host.env (server default 192)
 export const MAX_TEXT_CHARS = 1000;
 export const MAX_LOAD_CONCURRENCY = 200;
 export const LOAD_MODES = ['closed', 'burst', 'paced'];
@@ -33,17 +33,47 @@ function allowOnly(input, keys) {
   if (extra.length) throw new InputError(`unknown field(s): ${extra.join(', ')}`);
 }
 
-function text(value) {
-  if (typeof value !== 'string') throw new InputError('text: must be a string');
+function text(value, field = 'text') {
+  if (typeof value !== 'string') throw new InputError(`${field}: must be a string`);
   const trimmed = value.trim();
-  if (!trimmed) throw new InputError('text: must not be blank');
+  if (!trimmed) throw new InputError(`${field}: must not be blank`);
   if ([...trimmed].length > MAX_TEXT_CHARS) throw new InputError(`text: at most ${MAX_TEXT_CHARS} characters`);
   if (trimmed.includes('\u0000')) throw new InputError('text: must not contain NUL characters');
   return trimmed;
 }
 
-// Body for the service: the server's own field name.
-export const generateBody = targetText => Buffer.from(JSON.stringify({ target_text: targetText }));
+// Body for the service, in the server's own field names. voice: null for text only (zero-shot), or
+// { latents, promptText } from POST /encode_latents of the uploaded reference clip.
+export function generateBody(targetText, voice = null) {
+  const body = { target_text: targetText };
+  if (voice) Object.assign(body, { prompt_latents_base64: voice.latents, prompt_text: voice.promptText });
+  return Buffer.from(JSON.stringify(body));
+}
+
+export const VOICE_MODES = ['text', 'voice'];
+export const MAX_VOICE_BYTES = 4 * 1024 * 1024;     // request body of POST /v1/voice (base64 audio)
+export const MAX_PROMPT_TEXT_CHARS = 500;
+const AUDIO_FORMATS = ['wav', 'flac', 'mp3', 'ogg'];
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+// POST /v1/voice: { mode: 'text' } switches every request to text only; { mode: 'voice', wav_base64,
+// wav_format, prompt_text } sets the reference voice (the clip and what is said in it).
+export function parseVoice(input) {
+  if (!isObject(input)) throw new InputError('body must be a JSON object');
+  if (!VOICE_MODES.includes(input.mode)) throw new InputError(`mode: one of ${VOICE_MODES.join(', ')}`);
+  if (input.mode === 'text') {
+    allowOnly(input, ['mode']);
+    return { mode: 'text' };
+  }
+  allowOnly(input, ['mode', 'wav_base64', 'wav_format', 'prompt_text']);
+  if (typeof input.wav_base64 !== 'string' || !input.wav_base64 || !BASE64_PATTERN.test(input.wav_base64)) {
+    throw new InputError('wav_base64: the audio file as base64, without a data: prefix');
+  }
+  if (!AUDIO_FORMATS.includes(input.wav_format)) throw new InputError(`wav_format: one of ${AUDIO_FORMATS.join(', ')}`);
+  const promptText = text(input.prompt_text ?? '', 'prompt_text');
+  if ([...promptText].length > MAX_PROMPT_TEXT_CHARS) throw new InputError(`prompt_text: at most ${MAX_PROMPT_TEXT_CHARS} characters`);
+  return { mode: 'voice', wavBase64: input.wav_base64, wavFormat: input.wav_format, promptText };
+}
 
 export function parseSpeak(input) {
   if (!isObject(input)) throw new InputError('body must be a JSON object');

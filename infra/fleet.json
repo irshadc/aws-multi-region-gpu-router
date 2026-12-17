@@ -41,7 +41,12 @@
         },
         "rootVolumeGb": 150,
         "env": {
-          "NANOVLLM_REPO_REF": "main"
+          "NANOVLLM_REPO_REF": "main",
+          "NANOVLLM_SLOT_VAE": "1",
+          "NANOVLLM_BATCH_VAE_CONTEXT": "1",
+          "NANOVLLM_MAX_PREFILL_SEQS": "8",
+          "NANOVLLM_MP3_BITRATE_KBPS": "64",
+          "NANOVLLM_SERVERPOOL_INFERENCE_TIMESTEPS": "16"
         }
       }
     }

@@ -117,6 +117,22 @@ test('fill mode keeps the machine full without queueing in the router; stop drop
   assert.equal(router.pool.queued(), 0);
 });
 
+test('PATCH /v1/load changes the running rate in place; 409 without a run', async () => {
+  const { router, client } = await setup([{}]);
+  const patch = body => fetch(`${router.base}/v1/load`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await patch({ rate: 5 })).status, 409);
+  await putLoad(router, { mode: 'send', rate: 2 });
+  const before = client.load.run;
+  const changed = await patch({ rate: 7 });
+  assert.equal(changed.status, 200);
+  assert.equal((await json(changed)).run.rate, 7);
+  assert.equal(client.load.run, before, 'the same run keeps going');
+  assert.equal((await patch({ rate: 0 })).status, 422);
+  assert.equal((await patch({ rate: 3, mode: 'fill' })).status, 422);
+  await stopLoad(router);
+  await waitFor(() => client.load.status().run?.phase === 'stopped', 5000);
+});
+
 test('a new start replaces the running run', async () => {
   const { router, client } = await setup([{ chunkDelayMs: 50 }]);
   await putLoad(router, { mode: 'send', rate: 2 });

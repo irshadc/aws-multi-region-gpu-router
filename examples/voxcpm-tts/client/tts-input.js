@@ -91,9 +91,16 @@ const integerIn = (value, name, min, max) => {
 };
 
 // PUT /v1/load: { mode: send | fill, rate } starts a run that lasts until DELETE /v1/load (sample texts in file order).
+// PATCH /v1/load: { rate } changes the running run's rate.
 export function parseLoad(input) {
   if (!isObject(input)) throw new InputError('body must be a JSON object');
   allowOnly(input, ['mode', 'rate']);
   if (!RATE_MODES.includes(input.mode)) throw new InputError(`mode: one of ${RATE_MODES.join(', ')}`);
   return { mode: input.mode, rate: integerIn(input.rate, 'rate', 1, MAX_LOAD_RATE) };
+}
+
+export function parseRate(input) {
+  if (!isObject(input)) throw new InputError('body must be a JSON object');
+  allowOnly(input, ['rate']);
+  return integerIn(input.rate, 'rate', 1, MAX_LOAD_RATE);
 }

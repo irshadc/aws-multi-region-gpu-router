@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BACKLOG_SECONDS, RateRun, summarize } from '../rate-load.js';
+import { BACKLOG_SECONDS, RATE_WINDOW_MS, RateRun, SUMMARY_WINDOW, summarize } from '../rate-load.js';
 
 const okResult = { ok: true, cancelled: false, chars: 100, audioS: 4, firstByteMs: 200, gpuTtfbMs: 150, totalMs: 2000 };
 
@@ -82,4 +82,32 @@ test('failures count against the run, cancelled requests are left out', async ()
   await run.start();
   const s = run.status();
   assert.deepEqual([s.sent, s.completed, s.failed, s.passed], [3, 1, 1, false]);
+});
+
+test('setRate changes the rate from the next second; percentiles cover only the latest requests', async () => {
+  const { run, clock } = fakeRun('send', 2, {
+    stopAt: 3000,
+    send: index => (index < 2 ? { ...okResult, firstByteMs: 900 } : okResult),
+  });
+  const done = run.start();
+  run.setRate(4);
+  await done;
+  assert.deepEqual(clock.launches.map(([, t]) => t), [0, 0, 1000, 1000, 1000, 1000, 2000, 2000, 2000, 2000]);
+  assert.equal(run.status().rate, 4);
+  assert.equal(run.status().ttfb_ms.p99, 900, 'only 10 results: the slow ones are still inside the window');
+});
+
+test(`percentiles use the latest ${SUMMARY_WINDOW} completed requests; per second covers the last ${RATE_WINDOW_MS / 1000} s`, async () => {
+  const total = SUMMARY_WINDOW + 50;
+  const { run } = fakeRun('send', total, {
+    stopAt: 20000,
+    send: index => (index < 50 ? { ...okResult, firstByteMs: 900 } : okResult),
+  });
+  const done = run.start();
+  run.setRate(1);
+  await done;
+  const s = run.status();
+  assert.equal(s.completed, total + 19);
+  assert.equal(s.ttfb_ms.p99, 200, 'the 50 slow first requests have left the window');
+  assert.equal(s.sent_per_s, 1, `${s.sent_per_s}`);
 });

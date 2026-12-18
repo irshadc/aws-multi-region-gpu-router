@@ -57,7 +57,7 @@ No load balancer or CloudFront sits in front of any GPU. Each GPU security group
 | Drain coordinator | `router/src/fleet/lifecycle.js` | Node.js | Drain, S3 markers, `complete-lifecycle-action` | Event or scan, then every 1 s |
 | Config store | `router/src/registry/config-store.js` | Node.js | S3 reads and If-Match writes of `config/*.json` | Fleet scan, limit edits |
 | Event handler | `router/src/http/fleet-events.js` | Node.js | EventBridge deliveries with the event key | `POST /v1/fleet/events` |
-| Dashboard | `router/static/` | Browser | Two tabs: Router and performance (machines, limits, ASGs, charts, feed) and Benchmark (client panels) | Signed-in users |
+| Dashboard | `router/static/` | Browser | Traffic and Machines on both tabs; Router and performance (limits, ASGs, charts, regions, feed) and Benchmark (client panels) | Signed-in users |
 | VoxCPM2 client | `examples/voxcpm-tts/client/` | Node.js + browser | TTS test routes, send and fill load (fill uses the pool's `freeSlots` and `onSlotFree`), samples and dashboard panel | Copied into `router/src/clients/` at deploy |
 | GPU launcher | `infra/assets/gpu-boot.sh` | Bash (user data) | Writes the service env, runs the service setup script | First boot |
 | VoxCPM2 setup | `examples/voxcpm-tts/gpu-setup.sh` | Bash | Clones nanovllm-voxcpm and runs its `aws-deployment/deploy.sh` | First boot |

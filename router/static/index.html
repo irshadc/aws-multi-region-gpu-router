@@ -47,17 +47,17 @@
       <div class="stats" id="traffic-stats" aria-live="polite"></div>
     </section>
 
+    <section class="panel panel-wide" aria-labelledby="nodes-title">
+      <h2 id="nodes-title">Machines <span class="subtle">(slots in use / cap; with a first-byte target the cap shrinks when TTFB p95 passes it; p50 / p95 over each machine's latest 100 requests)</span></h2>
+      <div class="nodes" id="nodes" aria-live="polite"></div>
+    </section>
+
     <div class="view view-benchmark panel-wide" id="view-benchmark" role="tabpanel" aria-labelledby="tab-benchmark" hidden>
       <div class="client-panels" id="client-panels"></div>
       <p class="empty" id="no-clients">No test client is plugged into this router (fleet.json router.clients).</p>
     </div>
 
     <div class="view view-router panel-wide" id="view-router" role="tabpanel" aria-labelledby="tab-router">
-      <section class="panel panel-wide" aria-labelledby="nodes-title">
-        <h2 id="nodes-title">Machines <span class="subtle">(slots in use / cap; with a first-byte target the cap shrinks when TTFB p95 passes it)</span></h2>
-        <div class="nodes" id="nodes" aria-live="polite"></div>
-      </section>
-
       <section class="panel panel-wide" aria-labelledby="limits-title">
         <h2 id="limits-title">Services and stream limits <span class="subtle" id="limits-meta"></span></h2>
         <div class="table-wrap">
@@ -119,7 +119,7 @@
       </section>
 
       <section class="panel panel-wide" aria-labelledby="regions-title">
-        <h2 id="regions-title">Regions <span class="subtle">(p50 / p95 ms, completed requests)</span></h2>
+        <h2 id="regions-title">Regions <span class="subtle">(p50 / p95 ms, latest 100 completed requests per region)</span></h2>
         <div class="table-wrap">
           <table class="data">
             <thead><tr>

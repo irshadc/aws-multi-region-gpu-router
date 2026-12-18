@@ -1,4 +1,5 @@
-// Open-loop load at `rate` requests per second until stopped. A request never waits for earlier ones.
+// Open-loop load at `rate` requests per second until stopped; setRate() changes it from the next second.
+// A request never waits for earlier ones.
 //   send (benchmark): all `rate` requests start together at each second boundary, free machine or not.
 //   fill (production style): each second adds `rate` requests to a backlog; one leaves the backlog as soon
 //     as a machine slot is free, so requests never wait in the router queue. A backlog over
@@ -8,8 +9,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 export const RATE_MODES = ['send', 'fill'];
 export const BACKLOG_SECONDS = 10;
-// Percentiles cover the latest completed requests (5 min at 100 req/s); counts cover the whole run.
-export const SUMMARY_WINDOW = 30000;
+// Percentiles cover the latest completed requests, so a rate change shows within a few seconds; counts
+// cover the whole run. Sent and completed per second cover the last RATE_WINDOW_MS.
+export const SUMMARY_WINDOW = 100;
+export const RATE_WINDOW_MS = 10_000;
 
 // Nearest-rank percentile.
 export function percentile(values, p) {
@@ -65,6 +68,8 @@ export class RateRun {
     this.completed = 0;
     this.failed = 0;
     this.pending = new Set();
+    this.sentAt = [];        // launch times inside RATE_WINDOW_MS
+    this.completedAt = [];   // completion times inside RATE_WINDOW_MS
     this.sent = 0;
     this.backlog = 0;
     this.dropped = 0;
@@ -127,9 +132,15 @@ export class RateRun {
     }
   }
 
+  // The next second sends (send) or adds (fill) the new rate; fill's backlog cap follows it.
+  setRate(rate) {
+    this.rate = rate;
+  }
+
   launch() {
     const index = this.sent;
     this.sent += 1;
+    this.sentAt.push(this.now());
     const request = this.send(index).then(result => this.record(result), error => this.record({ ok: false, error: String(error) }))
       .finally(() => this.pending.delete(request));
     this.pending.add(request);
@@ -142,6 +153,7 @@ export class RateRun {
       return;
     }
     this.completed += 1;
+    this.completedAt.push(this.now());
     this.ok.push(result);
     if (this.ok.length > SUMMARY_WINDOW) this.ok.splice(0, this.ok.length - SUMMARY_WINDOW);
   }
@@ -160,13 +172,19 @@ export class RateRun {
     // Percentiles sort every result, so they are recomputed only when another request has finished.
     const settled = this.completed + this.failed;
     if (this.cached?.settled !== settled) this.cached = { settled, summary: summarize(this.ok, this.failed) };
-    const perSecond = count => (elapsedS > 0 ? round(count / elapsedS, 2) : null);
+    // Per second over the last RATE_WINDOW_MS, or the whole run while it is shorter.
+    const end = this.stoppedAt ?? this.now();
+    const windowMs = Math.min(RATE_WINDOW_MS, end - this.startedAt);
+    const perSecond = times => {
+      while (times.length && times[0] < end - RATE_WINDOW_MS) times.shift();
+      return windowMs > 0 ? round(times.filter(t => t <= end).length / (windowMs / 1000), 2) : null;
+    };
     return {
       mode: this.mode, rate: this.rate, phase: this.phase, elapsed_s: round(elapsedS, 1),
       sent: this.sent, in_flight: this.pending.size, backlog: this.backlog, dropped: this.dropped,
-      completed: this.completed, failed: this.failed, sent_per_s: perSecond(this.sent), completed_per_s: perSecond(this.completed),
+      completed: this.completed, failed: this.failed, sent_per_s: perSecond(this.sentAt), completed_per_s: perSecond(this.completedAt),
       ...this.cached.summary,
-      summary_window: SUMMARY_WINDOW,
+      summary_window: SUMMARY_WINDOW, rate_window_s: RATE_WINDOW_MS / 1000,
       targets: { ttfb_p99_ms: TARGET_TTFB_P99_MS, rtf_p99: TARGET_RTF_P99 },
     };
   }

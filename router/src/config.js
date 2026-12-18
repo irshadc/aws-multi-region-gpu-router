@@ -119,7 +119,7 @@ export const STEER_WINDOW_MS = 15_000;
 export const STEER_MIN_SAMPLES = 10;
 
 // Telemetry.
-export const STATS_WINDOW = 500;
+export const STATS_WINDOW = 100;     // latest completed requests behind each machine's and region's p50 / p95
 export const SNAPSHOT_INTERVAL_MS = 1_000;
 export const SUBSCRIBER_QUEUE_SIZE = 2_000;
 export const SSE_PING_MS = 15_000;

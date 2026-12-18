@@ -18,13 +18,14 @@ export function createRateRun({ panel, title, stats, rows, steps = null }) {
     title.textContent = `${MODE_LABELS[run.mode] ?? run.mode} · ${run.rate} req/s · ${run.phase} · ${num(run.elapsed_s, 0)} s`;
     const stat = (label, value, cls = '') => `<div class="stat ${cls}">${esc(label)}<strong>${esc(value)}</strong></div>`;
     const verdict = run.completed + run.failed === 0 ? '—' : run.passed ? 'Pass' : 'Fail';
+    const recent = `/ s (${run.rate_window_s} s)`;
     stats.innerHTML = [
       stat('Sent', run.sent),
-      stat('Sent / s', num(run.sent_per_s, 2)),
+      stat(`Sent ${recent}`, num(run.sent_per_s, 2)),
       stat('In flight', run.in_flight),
       ...(run.mode === 'fill' ? [stat('Backlog', run.backlog), stat('Dropped', run.dropped, run.dropped ? 'bad' : '')] : []),
       stat('Completed', run.completed),
-      stat('Completed / s', num(run.completed_per_s, 2)),
+      stat(`Completed ${recent}`, num(run.completed_per_s, 2)),
       stat('Failed', run.failed, run.failed ? 'bad' : ''),
       stat('Audio mean s', num(run.audio_s_mean, 2)),
       stat('Chars mean', num(run.chars_mean)),

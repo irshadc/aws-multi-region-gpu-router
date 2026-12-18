@@ -1,6 +1,6 @@
 // VoxCPM2 TTS test client for the router dashboard, built on the generic proxy for service tts-voxcpm:
 //   POST /v1/tts         { text }    streams MP3 (GET with ?text= for <audio src>)
-//   GET|PUT|DELETE /v1/load          N requests per second in send or fill mode, until DELETE
+//   GET|PUT|PATCH|DELETE /v1/load    N requests per second in send or fill mode until DELETE; PATCH changes N
 //   GET|POST /v1/voice               text only, the bundled sample voice, or an uploaded reference voice
 //   GET /v1/texts/random             a random sample text
 //   GET /v1/samples                  the request samples (samples/*.json) and the sample voice
@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { LoadController } from './load.js';
 import {
-  generateBody, InputError, loadTexts, MAX_VOICE_BYTES, parseLoad, parseSpeak, parseVoice, pickText, SAMPLE_FILES,
+  generateBody, InputError, loadTexts, MAX_VOICE_BYTES, parseLoad, parseRate, parseSpeak, parseVoice, pickText, SAMPLE_FILES,
   SAMPLE_VOICE_FILE, SAMPLES_DIR, TEXTS_FILE, TTS_PATH, TTS_SERVICE,
 } from './tts-input.js';
 
@@ -98,6 +98,10 @@ export function voxcpmClient({ texts = loadTexts(TEXTS_FILE), samples = loadSamp
       else if (method === 'GET' && pathname === '/v1/tts') await speakTo(res, Object.fromEntries(url.searchParams));
       else if (method === 'GET' && pathname === '/v1/load') respond.ok(res, load.status());
       else if (method === 'PUT' && pathname === '/v1/load') respond.ok(res, load.start(parseLoad(await respond.readJson(req))));
+      else if (method === 'PATCH' && pathname === '/v1/load') {
+        if (!load.setRate(parseRate(await respond.readJson(req)))) respond.fail(res, 409, 'no_run', 'no load run is running');
+        else respond.ok(res, load.status());
+      }
       else if (method === 'DELETE' && pathname === '/v1/load') respond.ok(res, load.stopRun());
       else if (method === 'GET' && pathname === '/v1/voice') respond.ok(res, voiceStatus());
       else if (method === 'POST' && pathname === '/v1/voice') respond.ok(res, await setVoice(await respond.readJson(req, MAX_VOICE_BYTES)));

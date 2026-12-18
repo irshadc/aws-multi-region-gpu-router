@@ -27,6 +27,7 @@ const TEMPLATE = `
     </label>
     <div class="actions">
       <button type="button" class="btn btn-primary" data-el="start">Start</button>
+      <button type="button" class="btn" data-el="apply-rate" hidden>Apply rate</button>
       <button type="button" class="btn" data-el="stop" disabled>Stop</button>
     </div>
     <div class="actions actions-end">
@@ -65,9 +66,10 @@ const TEMPLATE = `
 </section>`;
 
 const MODE_HINTS = {
-  send: 'Send: N requests start together at the start of every second, whether or not a machine is free. Runs until Stop.',
+  send: 'Send: N requests start together at the start of every second, whether or not a machine is free. Runs until Stop; '
+    + 'change N while it runs with Apply rate (or Enter).',
   fill: 'Fill: N requests per second join a backlog; each is sent as soon as a machine slot is free, so none wait in the router queue. '
-    + `A backlog over ${BACKLOG_SECONDS} seconds of requests drops its oldest. Runs until Stop.`,
+    + `A backlog over ${BACKLOG_SECONDS} seconds of requests drops its oldest. Runs until Stop; change N while it runs with Apply rate (or Enter).`,
 };
 
 export default function mount(container) {
@@ -77,6 +79,8 @@ export default function mount(container) {
   const config = createRequestConfig(el('config'), showError);
   const browser = new Map();
   let abort = null;
+  let running = false;
+  let rateEdited = false;   // the user is typing a new rate: snapshots do not overwrite it
   const rateRun = createRateRun({ panel: el('run'), title: el('run-title'), stats: el('run-stats'), rows: el('run-rows'), steps: el('run-steps') });
   const stageClass = s => (s === 'completed' ? 'ok' : s === 'failed' ? 'bad' : '');
   const edgeMs = r => (r.firstByte != null && r.router?.first_byte_ms != null ? r.firstByte - r.router.first_byte_ms : null);
@@ -129,9 +133,21 @@ export default function mount(container) {
   const drawHint = () => { el('mode-hint').textContent = MODE_HINTS[el('mode').value]; };
   el('mode').addEventListener('change', drawHint);
   drawHint();
+  const rateValue = () => Math.max(1, Math.min(MAX_RATE, Math.round(Number(el('rate').value)) || 1));
+  const applyRate = () => {
+    rateEdited = false;
+    void callLoad('PATCH', { rate: rateValue() });
+  };
   el('start').addEventListener('click', () => {
-    const rate = Math.max(1, Math.min(MAX_RATE, Math.round(Number(el('rate').value)) || 1));
-    void callLoad('PUT', { mode: el('mode').value, rate });
+    rateEdited = false;
+    void callLoad('PUT', { mode: el('mode').value, rate: rateValue() });
+  });
+  el('apply-rate').addEventListener('click', applyRate);
+  el('rate').addEventListener('input', () => { rateEdited = true; });
+  el('rate').addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    if (running) applyRate();
+    else el('start').click();
   });
   el('stop').addEventListener('click', () => void callLoad('DELETE'));
   el('play').addEventListener('click', () => { showError(''); void playOnce(); });
@@ -146,18 +162,19 @@ export default function mount(container) {
     update(snapshot) {
       const load = snapshot?.load ?? {};
       config.update(snapshot?.voice, load.texts_available);
-      const running = load.run?.phase === 'running';
-      el('start').disabled = running;
+      running = load.run?.phase === 'running';
+      el('start').hidden = running;
+      el('apply-rate').hidden = !running;
       el('stop').disabled = !running;
       el('mode').disabled = running;
-      el('rate').disabled = running;
       if (running) {
         el('mode').value = load.run.mode;
-        el('rate').value = String(load.run.rate);
+        if (!rateEdited) el('rate').value = String(load.run.rate);
         drawHint();
       }
       el('run-window').textContent = load.run
-        ? `Counts cover the whole run; percentiles cover its latest ${load.run.summary_window.toLocaleString()} completed requests.` : '';
+        ? `Counts cover the whole run; percentiles cover its latest ${load.run.summary_window} completed requests; `
+          + `per second covers the last ${load.run.rate_window_s} s.` : '';
       rateRun.render(load.run);
     },
     // Router request events: fill in the browser row's machine and router timings.

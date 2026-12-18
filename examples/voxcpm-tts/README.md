@@ -7,7 +7,7 @@ Serves `openbmb/VoxCPM2` with [nanovllm-voxcpm](https://github.com/irshadc/nanov
 | File | Purpose |
 |---|---|
 | `gpu-setup.sh` | First-boot setup script (`fleet.json` `services[].host.setupScript`). Clones nanovllm-voxcpm and runs its `aws-deployment/deploy.sh` with `HOST=0.0.0.0 PORT=$SERVICE_PORT` |
-| `client/index.js` | Router test client: `POST /v1/tts`, `GET|PUT|DELETE /v1/load`, `GET|POST /v1/voice`, `GET /v1/texts/random`, `GET /v1/samples`, all through the generic proxy |
+| `client/index.js` | Router test client: `POST /v1/tts`, `GET|PUT|PATCH|DELETE /v1/load`, `GET|POST /v1/voice`, `GET /v1/texts/random`, `GET /v1/samples`, all through the generic proxy |
 | `client/load.js`, `client/rate-load.js` | N requests per second until stopped, in send mode (all at the start of each second) or fill mode (a backlog sent as machine slots free), with p50/p95/p99 TTFB and RTF |
 | `client/static/panel.js` | Benchmark tab panel: load controls, play one request in the browser with per-stage timings, load run results |
 | `client/static/request-config.js` | Collapsible Request configuration box: voice, text for Play one, the exact `/generate` body, request samples with curl |
@@ -60,9 +60,9 @@ transcript as `prompt_text` with every `/generate` request.
 
 | Area | What it shows |
 |---|---|
-| Load | Send (benchmark): N requests start together at the start of every second, free machine or not. Fill (production style): N requests per second join a backlog and each is sent as soon as a machine slot is free, so none wait in the router queue; a backlog over 10 s of requests drops its oldest. Both run from Start until Stop |
+| Load | Send (benchmark): N requests start together at the start of every second, free machine or not. Fill (production style): N requests per second join a backlog and each is sent as soon as a machine slot is free, so none wait in the router queue; a backlog over 10 s of requests drops its oldest. Both run from Start until Stop; Apply rate (or Enter) changes N while a run is going, from the next second |
 | Request configuration | Collapsed by default. Voice: text only (zero-shot), the bundled sample voice, or an uploaded clip and its transcript; the clip is encoded once on a GPU through the router and then Play one and load both send it, for every open dashboard. Text for Play one, the exact `/generate` body, and the request samples with curl |
-| Load run | Sent, sent per second, in flight, backlog and dropped (fill), completed, completed per second, failed, mean audio length and characters, pass or fail against TTFB p99 < 500 ms and RTF p99 < 1. Percentiles cover the latest 30,000 completed requests |
+| Load run | Sent, sent per second, in flight, backlog and dropped (fill), completed, completed per second, failed, mean audio length and characters, pass or fail against TTFB p99 < 500 ms and RTF p99 < 1. Percentiles cover the latest 100 completed requests; per-second rates cover the last 10 s |
 | Benchmark table | p50 / p95 / p99 of TTFB, GPU TTFB, latency, RTF and continuation RTF |
 | Router mid steps | p50 / p95 / p99 of every router step: queue, select, failover, connect, response headers, GPU first audio byte, first byte to the client, stream, total |
 | Played in the browser | Per request: voice, machine, browser first byte, edge and network time, every router step, first playable, playback start, download done, playback end |

@@ -26,6 +26,13 @@ export class LoadController {
     return this.status();
   }
 
+  // Changes the running run's rate in place; false when no run is running.
+  setRate(rate) {
+    if (this.run?.phase !== 'running') return false;
+    this.run.setRate(rate);
+    return true;
+  }
+
   // Stop: the backlog is dropped and in-flight requests finish.
   stopRun() {
     this.run?.stop();

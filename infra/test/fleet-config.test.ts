@@ -1,4 +1,4 @@
-import { FleetConfig, loadFleetConfig, validateFleetConfig } from '../lib/config/fleet-config';
+import { existingCognito, FleetConfig, loadFleetConfig, validateFleetConfig } from '../lib/config/fleet-config';
 import {
   anyAsgEventPattern, asgEventPattern, createdGroups, fleetStackNeeded, linkStackNeeded, pickGpuZones, pickHubZones,
   registeredAsgNames, routerPools, routerRegions, routerServices, servicePorts, subnetsByType,
@@ -61,6 +61,16 @@ test('project name and router scaling', () => {
   expect(() => validateFleetConfig(withChange(c => { c.router.scaling = { min: 0, max: 1, cpuTargetPercent: 50 }; }))).toThrow(/min <= max/);
   expect(() => validateFleetConfig(withChange(c => { c.router.scaling.cpuTargetPercent = 95; }))).toThrow(/cpuTargetPercent/);
   expect(() => validateFleetConfig(withChange(c => { c.router.clients = ['no-such-example']; }))).toThrow(/does not exist/);
+});
+
+test('router.cognito: blank or left out creates a pool, both IDs use the existing pool, one alone fails', () => {
+  expect(existingCognito(fixture().router)).toBeUndefined();
+  expect(existingCognito(withChange(c => { c.router.cognito = { userPoolId: '', clientId: '' }; }).router)).toBeUndefined();
+  expect(existingCognito(withChange(c => { c.router.cognito = { userPoolId: 'eu-west-2_Abc123', clientId: 'abc123' }; }).router))
+    .toEqual({ region: 'eu-west-2', userPoolId: 'eu-west-2_Abc123', clientId: 'abc123' });
+  for (const cognito of [{ userPoolId: 'ap-south-1_Abc123', clientId: '' }, { userPoolId: '', clientId: 'abc123' }, { userPoolId: 'Abc123', clientId: 'abc123' }]) {
+    expect(() => validateFleetConfig(withChange(c => { c.router.cognito = cognito; }))).toThrow(/router.cognito/);
+  }
 });
 
 test('service host profile: setup script in the repo, AMI, root volume and plain env values', () => {

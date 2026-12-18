@@ -38,7 +38,7 @@ Before an instance terminates, its ASG holds it in `Terminating:Wait`. Each rout
 
 ## How to Use
 
-Call a service through the router with a Cognito ID token from the router's user pool (the dashboard uses a session cookie instead):
+Call a service through the router with a Cognito ID token from the router's user pool (created by the stack, or your own pool set in `router.cognito`) (the dashboard uses a session cookie instead):
 
 ```bash
 curl -N -X POST "https://<dashboard-domain>/v1/svc/tts-voxcpm/generate" \

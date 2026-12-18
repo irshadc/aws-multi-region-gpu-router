@@ -16,6 +16,8 @@ const CLIENT_PATTERN = /^[a-z][a-z0-9-]{1,40}$/;
 const ASG_NAME_PATTERN = /^[A-Za-z0-9._:/-]{1,255}$/;
 const INSTANCE_TYPE_PATTERN = /^[a-z][a-z0-9-]*\.[a-z0-9]+$/;
 const AWS_REGION_PATTERN = /^[a-z]{2}(-[a-z]+)+-\d$/;
+const USER_POOL_ID_PATTERN = /^([a-z]{2}(-[a-z]+)+-\d)_[A-Za-z0-9]+$/;
+const COGNITO_CLIENT_ID_PATTERN = /^[a-z0-9]{1,128}$/;
 const ENV_KEY_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 const ENV_VALUE_PATTERN = /^[A-Za-z0-9_./:,=+-]*$/;   // plain words, so the env file needs no quoting
 const ARCHITECTURES = ['x86_64', 'arm64'];
@@ -78,12 +80,24 @@ export interface RouterScaling {
   readonly cpuTargetPercent: number;
 }
 
+// Dashboard sign-in. Both blank (or the block left out): the router stack creates a user pool and client.
+// Both set: the router uses that pool and client (USER_PASSWORD_AUTH, no client secret) and creates none.
+export interface RouterCognito {
+  readonly userPoolId: string;
+  readonly clientId: string;
+}
+
+export interface ExistingCognito extends RouterCognito {
+  readonly region: string;             // from the pool ID, <region>_<id>
+}
+
 export interface RouterSettings {
   readonly region: string;
   readonly instanceType: string;
   readonly port: number;
   readonly scaling: RouterScaling;
   readonly clients: readonly string[];
+  readonly cognito?: RouterCognito;
 }
 
 export interface FleetConfig {
@@ -161,6 +175,19 @@ function validateServices(services: readonly Service[]): void {
   }
 }
 
+// The pool and client the router should use, or undefined when the router stack creates its own.
+export function existingCognito(router: RouterSettings): ExistingCognito | undefined {
+  const cognito = router.cognito;
+  if (cognito === undefined) return undefined;
+  const { userPoolId, clientId } = cognito;
+  if (userPoolId === '' && clientId === '') return undefined;
+  const match = USER_POOL_ID_PATTERN.exec(userPoolId ?? '');
+  if (!match || !COGNITO_CLIENT_ID_PATTERN.test(clientId ?? '')) {
+    throw new Error('router.cognito: userPoolId (<region>_<id>) and clientId both set, or both blank to create a new pool');
+  }
+  return { userPoolId, clientId, region: match[1] };
+}
+
 function validateProjectAndRouter(config: FleetConfig, ranges: Array<{ owner: string; cidr: string }>): void {
   if (!PROJECT_PATTERN.test(config.project?.name ?? '')) throw new Error('project.name: 3-16 lowercase letters, digits, dashes');
   const { router, hub } = config;
@@ -180,6 +207,7 @@ function validateProjectAndRouter(config: FleetConfig, ranges: Array<{ owner: st
       throw new Error(`router.clients: examples/${client}/client/index.js does not exist`);
     }
   }
+  existingCognito(router);
   const net = hub?.network;
   if (net?.mode === 'new') {
     ranges.push({ owner: 'hub', cidr: net.cidr });

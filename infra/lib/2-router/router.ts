@@ -1,7 +1,7 @@
 // Layer 2, router region (<Prefix>Router), deployed once: an ASG of Graviton routers (min..max, scaled
 // on CPU) in the hub router subnets. Every router reads its config from the artifacts bucket
 // (config/*.json) on each scan, so routers are interchangeable and any of them can take a request. Also an internal ALB in the origin subnets that forwards only requests carrying x-origin-verify,
-// CloudFront with a VPC origin on that ALB, a Cognito user pool for the dashboard, and the EventBridge
+// CloudFront with a VPC origin on that ALB, a Cognito user pool for the dashboard (or an existing one), and the EventBridge
 // path for ASG events: one rule for every ASG event on the default bus -> API destination
 // POST https://<CloudFront>/v1/fleet/events with the x-router-event-key header. The router drops events
 // for ASGs that are not registered, so layer 4 adds ASGs without touching this stack.
@@ -18,7 +18,7 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { anyAsgEventPattern } from '../config/fleet-plan';
-import { RouterScaling } from '../config/fleet-config';
+import { ExistingCognito, RouterScaling } from '../config/fleet-config';
 import { Names } from '../config/naming';
 
 export const EVENT_KEY_HEADER = 'x-router-event-key';
@@ -59,6 +59,13 @@ export interface RouterProps extends StackProps {
   readonly upstreamToken: string;
   readonly routerEventKey: string;
   readonly cloudfrontPrefixListId: string;  // com.amazonaws.global.cloudfront.origin-facing in the router region
+  readonly cognito?: ExistingCognito;       // set: use this pool and client; unset: create a pool and client
+}
+
+interface DashboardSignIn {
+  readonly region: string;
+  readonly userPoolId: string;
+  readonly clientId: string;
 }
 
 export class RouterStack extends Stack {
@@ -82,11 +89,7 @@ export class RouterStack extends Stack {
     const routerSg = new ec2.SecurityGroup(this, 'RouterSecurityGroup', { vpc, allowAllOutbound: true });
     routerSg.addIngressRule(albSg, ec2.Port.tcp(props.port), 'ALB to router');
 
-    const userPool = new cognito.UserPool(this, 'DashboardUsers', {
-      selfSignUpEnabled: false, signInAliases: { username: true, email: true },
-      passwordPolicy: { minLength: 12, requireDigits: true, requireLowercase: true, requireUppercase: true, requireSymbols: false },
-    });
-    const userPoolClient = userPool.addClient('Dashboard', { authFlows: { userPassword: true }, generateSecret: false });
+    const signIn = props.cognito ?? this.dashboardUserPool();
     const role = this.routerRole(props);
 
     const launchTemplate = new ec2.CfnLaunchTemplate(this, 'LaunchTemplate', {
@@ -96,7 +99,7 @@ export class RouterStack extends Stack {
         iamInstanceProfile: { arn: new iam.CfnInstanceProfile(this, 'RouterProfile', { roles: [role.roleName] }).attrArn },
         metadataOptions: { httpTokens: 'required' },
         networkInterfaces: [{ deviceIndex: 0, associatePublicIpAddress: false, groups: [routerSg.securityGroupId] }],
-        userData: Fn.base64(this.userData(props, userPool.userPoolId, userPoolClient.userPoolClientId)),
+        userData: Fn.base64(this.userData(props, signIn)),
         blockDeviceMappings: [{ deviceName: '/dev/sda1',
           ebs: { volumeSize: ROUTER_ROOT_VOLUME_GB, volumeType: 'gp3', encrypted: true, deleteOnTermination: true } }],
       },
@@ -157,7 +160,8 @@ export class RouterStack extends Stack {
 
     new CfnOutput(this, 'DashboardUrl', { value: `https://${distribution.distributionDomainName}` });
     new CfnOutput(this, 'RouterRoleName', { value: role.roleName });
-    new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
+    new CfnOutput(this, 'UserPoolId', { value: signIn.userPoolId });
+    new CfnOutput(this, 'UserPoolRegion', { value: signIn.region });
     new CfnOutput(this, 'RouterAsgName', { value: asg.ref });
   }
 
@@ -219,7 +223,16 @@ export class RouterStack extends Stack {
     });
   }
 
-  private userData(props: RouterProps, userPoolId: string, clientId: string): string {
+  private dashboardUserPool(): DashboardSignIn {
+    const userPool = new cognito.UserPool(this, 'DashboardUsers', {
+      selfSignUpEnabled: false, signInAliases: { username: true, email: true },
+      passwordPolicy: { minLength: 12, requireDigits: true, requireLowercase: true, requireUppercase: true, requireSymbols: false },
+    });
+    const client = userPool.addClient('Dashboard', { authFlows: { userPassword: true }, generateSecret: false });
+    return { region: this.region, userPoolId: userPool.userPoolId, clientId: client.userPoolClientId };
+  }
+
+  private userData(props: RouterProps, signIn: DashboardSignIn): string {
     let script = fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'router-setup.sh'), 'utf8');
     const replacements: Record<string, string> = {
       __PREFIX__: props.names.prefix,
@@ -232,8 +245,9 @@ export class RouterStack extends Stack {
       __ROUTER_DRAIN_URI__: `s3://${props.artifactsBucket}/${props.names.drainKey}`,
       __ROUTER_EVENT_KEY__: props.routerEventKey,
       __UPSTREAM_TOKEN__: props.upstreamToken,
-      __COGNITO_USER_POOL_ID__: userPoolId,
-      __COGNITO_CLIENT_ID__: clientId,
+      __COGNITO_REGION__: signIn.region,
+      __COGNITO_USER_POOL_ID__: signIn.userPoolId,
+      __COGNITO_CLIENT_ID__: signIn.clientId,
       __ROUTER_PORT__: String(props.port),
     };
     for (const [key, value] of Object.entries(replacements)) script = script.split(key).join(value);

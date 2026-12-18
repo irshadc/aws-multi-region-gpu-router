@@ -7,7 +7,7 @@
 #   3. pins Node.js linux-arm64 by SHA-256 from the official SHASUMS256.txt, and the router AMI by name
 #   4. writes config/regions.json and config/pools.json; seeds config/services.json only when it is
 #      absent (after that the routers own it: dashboard limit edits write it)
-#   5. deploys <Prefix>Router; ORIGIN_TOKEN, UPSTREAM_TOKEN, ROUTER_EVENT_KEY are generated once and
+#   5. checks the router.cognito client when set (else the stack creates a pool), deploys <Prefix>Router; ORIGIN_TOKEN, UPSTREAM_TOKEN, ROUTER_EVENT_KEY are generated once and
 #      kept in the state file
 # Registering ASGs is layer 4 (scripts/4-register-asg.sh) and never needs this script again.
 set -euo pipefail
@@ -73,6 +73,15 @@ else
 fi
 
 # 5. <Prefix>Router ---------------------------------------------------------------------------------
+if [[ -n "$COGNITO_USER_POOL_ID" ]]; then
+  say "5. existing Cognito pool $COGNITO_USER_POOL_ID, client $COGNITO_CLIENT_ID"
+  client="$(aws cognito-idp describe-user-pool-client --region "$COGNITO_REGION" --user-pool-id "$COGNITO_USER_POOL_ID" \
+    --client-id "$COGNITO_CLIENT_ID" --query 'UserPoolClient.[ClientSecret!=null, contains(ExplicitAuthFlows, `ALLOW_USER_PASSWORD_AUTH`)]' \
+    --output text)" || fail "Cognito client $COGNITO_CLIENT_ID not found in pool $COGNITO_USER_POOL_ID"
+  [[ "$client" == $'False\tTrue' ]] || fail "Cognito client $COGNITO_CLIENT_ID must allow USER_PASSWORD_AUTH and have no client secret"
+else
+  say "5. new Cognito pool in $ROUTER_STACK"
+fi
 [[ -n "${ORIGIN_TOKEN:-}" ]] || save ORIGIN_TOKEN "$(openssl rand -hex 24)"
 [[ -n "${UPSTREAM_TOKEN:-}" ]] || save UPSTREAM_TOKEN "$(openssl rand -hex 24)"
 [[ -n "${ROUTER_EVENT_KEY:-}" ]] || save ROUTER_EVENT_KEY "$(openssl rand -hex 32)"
@@ -91,5 +100,6 @@ cdk_deploy "$ROUTER_STACK" -c stage=router -c hub="$hub" -c artifactsBucket="$BU
 save DASHBOARD_URL "$(output "$ROUTER_REGION" "$ROUTER_STACK" DashboardUrl)"
 save ROUTER_ROLE_NAME "$(output "$ROUTER_REGION" "$ROUTER_STACK" RouterRoleName)"
 save USER_POOL_ID "$(output "$ROUTER_REGION" "$ROUTER_STACK" UserPoolId)"
+save USER_POOL_REGION "$(output "$ROUTER_REGION" "$ROUTER_STACK" UserPoolRegion)"
 say "dashboard $DASHBOARD_URL"
-say "create a dashboard user: aws cognito-idp admin-create-user --region $ROUTER_REGION --user-pool-id $USER_POOL_ID --username <name>"
+say "create a dashboard user: aws cognito-idp admin-create-user --region $USER_POOL_REGION --user-pool-id $USER_POOL_ID --username <name>"

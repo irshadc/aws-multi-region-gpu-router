@@ -37,6 +37,7 @@ None. Account-specific values (VPC IDs, subnet IDs, bucket name, generated token
 | `router.port` | `8080` | Router listen port behind the ALB |
 | `router.scaling` | `{ "min": 1, "max": 4, "cpuTargetPercent": 50 }` | Router ASG size and CPU target |
 | `router.clients` | `["voxcpm-tts"]` | Examples whose `client/` is packaged with the router |
+| `router.cognito` | `{ "userPoolId": "", "clientId": "" }` | Dashboard sign-in. Both blank: the router stack creates a user pool and client. Both set: the router uses that existing pool and client, which must allow `USER_PASSWORD_AUTH` and have no client secret (checked by `2-deploy-router.sh`). A pool the stack created is retained when you switch to an existing one; delete it with `aws cognito-idp delete-user-pool` |
 | `hub.network` | `{ "mode": "new", "cidr": "10.60.0.0/16" }` | Or `existing` with `vpcId`, `routerSubnetIds`, `originSubnetIds` (2 zones) |
 | `services[]` | `name`, `port`, `health`, `maxPerMachine`, `firstByteTargetMs`, `limits` | What the router routes to; `limits` per instance type |
 | `services[].host` | `setupScript`, `ami`, `rootVolumeGb`, `env` | Only for services layer 3 builds machines for |
@@ -92,10 +93,10 @@ Run the layers in order from `infra/`. Every script is safe to re-run.
 | `DRY_RUN=1` | Each stack gets a change set that is listed (action, resource, replacement, and which property would force a replacement) and deleted, not executed. Run it before updating a live deployment |
 | `FLEET_FILE=<path>` | Use another fleet file, for example one per deployment, instead of `infra/fleet.json` |
 
-Create a dashboard user (the user pool allows admin-created users only):
+Create a dashboard user (a pool the stack creates allows admin-created users only). The script prints the pool and its Region (`UserPoolId` and `UserPoolRegion` outputs):
 
 ```bash
-aws cognito-idp admin-create-user --region <router region> --user-pool-id <UserPoolId output> --username <name> --user-attributes Name=email,Value=<email>
+aws cognito-idp admin-create-user --region <UserPoolRegion output> --user-pool-id <UserPoolId output> --username <name> --user-attributes Name=email,Value=<email>
 ```
 
 Sign in on the dashboard with the temporary password from the invitation email; the page asks for a new password.

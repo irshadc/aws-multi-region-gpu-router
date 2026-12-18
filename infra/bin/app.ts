@@ -12,7 +12,7 @@ import { HubPeer, HubPeerRoutesStack } from '../lib/1-network/hub-peer-routes';
 import { RouterHub, RouterStack } from '../lib/2-router/router';
 import { AsgSizes, FleetServiceHost, GpuFleetStack } from '../lib/3-fleet/gpu-fleet';
 import { RouterLinkStack } from '../lib/4-registration/router-link';
-import { fleetRegion, loadFleetConfig } from '../lib/config/fleet-config';
+import { existingCognito, fleetRegion, loadFleetConfig } from '../lib/config/fleet-config';
 import { createdGroups, registeredAsgNames, servicePorts } from '../lib/config/fleet-plan';
 import { names } from '../lib/config/naming';
 
@@ -74,6 +74,7 @@ switch (stage) {
       nodeVersion: required('nodeVersion'), nodeSha256: required('nodeSha256'),
       originToken: required('originToken'), upstreamToken: required('upstreamToken'), routerEventKey: required('routerEventKey'),
       cloudfrontPrefixListId: required('cloudfrontPrefixListId'),
+      cognito: existingCognito(config.router),
     });
     break;
   case 'fleet': {

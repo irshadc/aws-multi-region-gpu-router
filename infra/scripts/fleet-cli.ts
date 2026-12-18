@@ -15,7 +15,7 @@
 //   register <key> <asgName> <service>    add a registration to fleet.json
 //   unregister <key> <asgName>            remove a registration from fleet.json
 import * as fs from 'node:fs';
-import { FLEET_FILE, FleetConfig, fleetRegion, loadFleetConfig, service, validateFleetConfig } from '../lib/config/fleet-config';
+import { existingCognito, FLEET_FILE, FleetConfig, fleetRegion, loadFleetConfig, service, validateFleetConfig } from '../lib/config/fleet-config';
 import {
   createdGroups, fleetServices, fleetStackNeeded, isRouterRegion, linkStackNeeded, pickGpuZones, pickHubZones,
   regionInstanceTypes, registeredAsgNames, routerPools, routerRegions, routerService, routerServices, servicePorts, subnetsByType,
@@ -64,9 +64,11 @@ function main(argv: string[]): string {
     case 'router': {
       const net = config.hub.network;
       const hubRegion = config.regions.find(r => r.network.mode === 'hub');
+      const cognito = existingCognito(config.router);
       return assignments({
         ROUTER_REGION: config.router.region, ROUTER_INSTANCE_TYPE_DEFAULT: config.router.instanceType, ROUTER_PORT: config.router.port,
         ROUTER_CLIENTS: config.router.clients.join(' '),
+        COGNITO_REGION: cognito?.region ?? '', COGNITO_USER_POOL_ID: cognito?.userPoolId ?? '', COGNITO_CLIENT_ID: cognito?.clientId ?? '',
         HUB_MODE: net.mode, HUB_CIDR: net.mode === 'new' ? net.cidr : '',
         HUB_EXISTING_VPC_ID: net.mode === 'existing' ? net.vpcId : '',
         HUB_EXISTING_ROUTER_SUBNET_IDS: net.mode === 'existing' ? net.routerSubnetIds.join(',') : '',

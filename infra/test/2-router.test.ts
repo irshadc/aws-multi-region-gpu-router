@@ -52,6 +52,17 @@ test('edge: internal ALB open only to CloudFront, origin header rule, CloudFront
   t.hasResourceProperties('AWS::Cognito::UserPoolClient', { ExplicitAuthFlows: Match.arrayWith(['ALLOW_USER_PASSWORD_AUTH']), GenerateSecret: false });
 });
 
+test('existing Cognito pool: no pool or client created, its IDs and region in the user data and outputs', () => {
+  const t = template({ cognito: { region: 'ap-south-1', userPoolId: 'ap-south-1_Abc123', clientId: 'client123' } });
+  t.resourceCountIs('AWS::Cognito::UserPool', 0);
+  t.resourceCountIs('AWS::Cognito::UserPoolClient', 0);
+  const userData = JSON.stringify(t.findResources('AWS::EC2::LaunchTemplate'));
+  for (const text of ['COGNITO_REGION=ap-south-1', 'COGNITO_USER_POOL_ID=ap-south-1_Abc123', 'COGNITO_CLIENT_ID=client123']) expect(userData).toContain(text);
+  t.hasOutput('UserPoolId', { Value: 'ap-south-1_Abc123' });
+  t.hasOutput('UserPoolRegion', { Value: 'ap-south-1' });
+  expect(JSON.stringify(template().findResources('AWS::EC2::LaunchTemplate'))).toContain('COGNITO_REGION=us-east-1');
+});
+
 test('user data: S3 config and drain URIs, instance ID from cloud-init, no SSM and no placeholders left', () => {
   const userData = JSON.stringify(template().findResources('AWS::EC2::LaunchTemplate'));
   for (const text of ['linux-arm64', 'ROUTER_REGION=us-east-1', 'ROUTER_VPC_ID=vpc-0a0a0a0a0a0a0a0a0', 'ROUTER_EVENT_KEY=event-key',

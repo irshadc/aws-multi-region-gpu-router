@@ -1,0 +1,14 @@
+{
+  "name": "llm-chat",
+  "port": 8000,
+  "health": "/health",
+  "maxPerMachine": 64,
+  "firstByteTargetMs": 500,
+  "limits": { "g7e.2xlarge": 32 },
+  "host": {
+    "setupScript": "examples/llm-chat/gpu-setup.sh",
+    "ami": { "owner": "amazon", "name": "Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 26.04) *", "architecture": "x86_64" },
+    "rootVolumeGb": 150,
+    "env": { "LLM_MODEL": "Qwen/Qwen3-8B", "VLLM_VERSION": "0.35.0", "VLLM_MAX_NUM_SEQS": "64" }
+  }
+}

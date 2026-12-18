@@ -1,0 +1,20 @@
+{
+  "name": "Chat completion (streamed)",
+  "input": "text",
+  "output": "text (server-sent events, OpenAI chunks)",
+  "service": "llm-chat",
+  "requests": [
+    {
+      "purpose": "Answer a question, streaming tokens as they are generated",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "body": {
+        "model": "Qwen/Qwen3-8B",
+        "stream": true,
+        "max_tokens": 200,
+        "messages": [{ "role": "user", "content": "Summarise VPC peering in two sentences." }]
+      },
+      "response": "text/event-stream"
+    }
+  ]
+}

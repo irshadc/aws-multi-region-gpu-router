@@ -1,0 +1,15 @@
+{
+  "name": "Text only (zero-shot voice)",
+  "input": "text",
+  "output": "audio (MP3 stream)",
+  "service": "tts-voxcpm",
+  "requests": [
+    {
+      "purpose": "Speak the text in a voice the model picks",
+      "method": "POST",
+      "path": "/generate",
+      "body": { "target_text": "Your order has been shipped and will arrive on Monday." },
+      "response": "audio/mpeg stream"
+    }
+  ]
+}

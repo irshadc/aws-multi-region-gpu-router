@@ -1,0 +1,8 @@
+{
+  "clip": "sample-voice.flac",
+  "format": "flac",
+  "prompt_text": "Mister Quilter is the apostle of the middle classes, and we are glad to welcome his gospel.",
+  "seconds": 5.86,
+  "source": "LibriSpeech dev-clean utterance 1272-128104-0000 (speaker 1272), from the LibriVox public-domain recording",
+  "license": "CC BY 4.0, https://www.openslr.org/12"
+}

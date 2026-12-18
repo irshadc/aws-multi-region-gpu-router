@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Multi-region GPU router</title>
+  <link rel="stylesheet" href="/vendor/uPlot.min.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Multi-region GPU router</h1>
+    <div class="topbar-status">
+      <span class="pill" id="telemetry-status" data-state="pending">Connecting</span>
+      <span class="pill" id="router-health" data-state="neutral"></span>
+      <span class="pill" id="signed-in-user"></span>
+      <button type="button" class="btn" id="sign-out" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <section class="login" id="login" hidden aria-labelledby="login-title">
+    <form class="login-card" id="login-form" novalidate>
+      <h2 id="login-title">Sign in</h2>
+      <p class="hint">Use your dashboard account (Cognito user pool of the router stack).</p>
+      <label class="login-field">Email or username
+        <input id="login-user" type="text" autocomplete="username" required>
+      </label>
+      <label class="login-field">Password
+        <input id="login-password" type="password" autocomplete="current-password" required>
+      </label>
+      <label class="login-field" id="new-password-field" hidden>New password (first sign-in)
+        <input id="login-new-password" type="password" autocomplete="new-password">
+      </label>
+      <p class="form-error" id="login-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="login-submit">Sign in</button>
+    </form>
+  </section>
+
+  <main class="layout" id="dashboard" hidden>
+    <nav class="tabs panel-wide" role="tablist" aria-label="Dashboard views">
+      <button type="button" class="tab" role="tab" id="tab-router" aria-controls="view-router" data-view="router">Router and performance</button>
+      <button type="button" class="tab" role="tab" id="tab-benchmark" aria-controls="view-benchmark" data-view="benchmark">Benchmark</button>
+    </nav>
+
+    <section class="panel panel-wide traffic" aria-labelledby="traffic-title">
+      <h2 id="traffic-title">Traffic <span class="subtle" id="router-group"></span></h2>
+      <div class="stats" id="traffic-stats" aria-live="polite"></div>
+    </section>
+
+    <section class="panel panel-wide" aria-labelledby="nodes-title">
+      <h2 id="nodes-title">Machines <span class="subtle">(slots in use / cap; with a first-byte target the cap shrinks when TTFB p95 passes it; p50 / p95 over each machine's latest 100 requests)</span></h2>
+      <div class="nodes" id="nodes" aria-live="polite"></div>
+    </section>
+
+    <div class="view view-benchmark panel-wide" id="view-benchmark" role="tabpanel" aria-labelledby="tab-benchmark" hidden>
+      <div class="client-panels" id="client-panels"></div>
+      <p class="empty" id="no-clients">No test client is plugged into this router (fleet.json router.clients).</p>
+    </div>
+
+    <div class="view view-router panel-wide" id="view-router" role="tabpanel" aria-labelledby="tab-router">
+      <section class="panel panel-wide" aria-labelledby="limits-title">
+        <h2 id="limits-title">Services and stream limits <span class="subtle" id="limits-meta"></span></h2>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr>
+              <th>Service</th><th>Port and health</th><th>Instance type</th><th>Machines</th><th>Current caps</th><th>Streams per machine</th><th></th>
+            </tr></thead>
+            <tbody id="limit-rows"></tbody>
+          </table>
+        </div>
+        <p class="hint">Save writes services.json first, then every router applies it on its next scan. Lowering a limit applies at once and running streams finish.
+          A machine whose instance type has no limit gets no traffic.</p>
+        <p class="form-error" id="limit-error" role="alert"></p>
+      </section>
+
+      <section class="panel panel-wide" aria-labelledby="asg-title">
+        <div class="panel-head">
+          <h2 id="asg-title">Fleet <span class="subtle" id="fleet-meta"></span></h2>
+          <div class="bulk-desired">
+            <label for="asg-bulk-desired">Desired for all</label>
+            <input id="asg-bulk-desired" type="number" min="0" max="10" step="1" value="0">
+            <button type="button" class="btn" id="asg-bulk-apply">Apply to all</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr>
+              <th>Region</th><th>Group</th><th>Service</th><th>State</th><th>Instance types</th><th>Instances</th>
+              <th>Min</th><th>Desired</th><th>Max</th><th></th>
+            </tr></thead>
+            <tbody id="asg-rows"></tbody>
+          </table>
+        </div>
+        <p class="hint">Only groups registered in pools.json are listed. Lowering desired below the instances a group has terminates machines, so Save asks you to confirm first.</p>
+        <p class="form-error" id="asg-error" role="alert"></p>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr>
+              <th>Region</th><th>Instance</th><th>Type</th><th>Group</th><th>Address</th><th>Route</th><th>ASG / EC2</th><th>State</th><th>Active / cap</th>
+            </tr></thead>
+            <tbody id="fleet-machine-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="active-title">
+        <h2 id="active-title">Streams in flight per machine</h2>
+        <div class="chart" id="chart-active"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="rate-title">
+        <h2 id="rate-title">Completed per second per machine <span class="subtle">(5 s average)</span></h2>
+        <div class="chart" id="chart-rate"></div>
+      </section>
+
+      <section class="panel panel-wide" aria-labelledby="ttfb-title">
+        <h2 id="ttfb-title">Upstream TTFB p95 per machine <span class="subtle">(ms, router to first response byte)</span></h2>
+        <div class="chart" id="chart-ttfb"></div>
+      </section>
+
+      <section class="panel panel-wide" aria-labelledby="regions-title">
+        <h2 id="regions-title">Regions <span class="subtle">(p50 / p95 ms, latest 100 completed requests per region)</span></h2>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr>
+              <th>Region</th><th>Machines</th><th>Heartbeat</th><th>Active</th><th>Completed</th><th>Failures</th>
+              <th>Queue</th><th>Select</th><th>Connect</th><th>Headers</th><th>GPU TTFB</th><th>First byte</th><th>Stream</th><th>Total</th>
+            </tr></thead>
+            <tbody id="region-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel panel-wide" aria-labelledby="feed-title">
+        <h2 id="feed-title">Live requests</h2>
+        <div class="form-row">
+          <label class="check"><input id="feed-browser-only" type="checkbox"> Browser requests only (sent from a client panel)</label>
+          <button id="feed-pause" type="button" aria-pressed="false">Pause</button>
+          <span class="subtle" id="feed-dropped"></span>
+        </div>
+        <div class="table-wrap feed">
+          <table class="data">
+            <thead><tr>
+              <th>Time</th><th>Request</th><th>Source</th><th>Service</th><th>Machine</th><th>Stage</th>
+              <th title="Machines tried">Attempts</th><th>Queue</th><th>Select</th><th title="Time lost on failed attempts">Failover</th>
+              <th>Connect</th><th>Headers</th><th>GPU TTFB</th><th>First byte</th><th>Stream</th><th>Total</th><th>Bytes</th>
+              <th>Error</th>
+            </tr></thead>
+            <tbody id="feed-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/vendor/uPlot.iife.min.js"></script>
+  <script type="module" src="/js/dashboard.js"></script>
+</body>
+</html>

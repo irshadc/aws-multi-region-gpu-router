@@ -1,0 +1,27 @@
+{
+  "name": "Reference voice (voice cloning)",
+  "input": "text + reference audio",
+  "output": "audio (MP3 stream)",
+  "service": "tts-voxcpm",
+  "voice": "voice/sample-voice.json",
+  "requests": [
+    {
+      "purpose": "Encode the reference clip once",
+      "method": "POST",
+      "path": "/encode_latents",
+      "body": { "wav_base64": "<base64 of voice/sample-voice.flac>", "wav_format": "flac" },
+      "response": "application/json { prompt_latents_base64, ... }"
+    },
+    {
+      "purpose": "Speak the text in the reference voice (send the latents and the clip's transcript with every request)",
+      "method": "POST",
+      "path": "/generate",
+      "body": {
+        "target_text": "Your order has been shipped and will arrive on Monday.",
+        "prompt_latents_base64": "<prompt_latents_base64 from /encode_latents>",
+        "prompt_text": "Mister Quilter is the apostle of the middle classes, and we are glad to welcome his gospel."
+      },
+      "response": "audio/mpeg stream"
+    }
+  ]
+}

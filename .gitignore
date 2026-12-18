@@ -1,0 +1,21 @@
+node_modules/
+.DS_Store
+
+# CDK output and account-specific CDK state
+infra/cdk.out*/
+infra/cdk.context.json
+infra/*.js
+infra/*.d.ts
+!infra/jest.config.js
+infra/bin/*.js
+infra/lib/**/*.js
+infra/test/*.js
+infra/scripts/*.js
+
+# Deploy state: created IDs, generated tokens, build output (see infra/scripts/lib.sh)
+infra/.state/
+infra/*.log
+
+# Local secrets, if you add any
+.env
+progress.md

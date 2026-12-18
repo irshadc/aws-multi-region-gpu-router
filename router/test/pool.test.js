@@ -168,3 +168,22 @@ test('an ASG member in Terminating lifecycle is shown draining', () => {
   assert.equal(pool.byId('a').state(), 'draining');
   pool.close();
 });
+
+test('freeSlots counts open slots of one service; onSlotFree fires after queued requests are served', async () => {
+  const pool = poolOf([['a', 'eu-central-1', 2, 1], ['b', 'us-east-2', 3, 3]]);
+  assert.equal(pool.freeSlots('svc'), 1);
+  assert.equal(pool.freeSlots('other'), 0);
+  pool.byId('a').health = 'unhealthy';
+  assert.equal(pool.freeSlots('svc'), 0, 'machines that take no traffic add no slots');
+  pool.byId('a').health = 'healthy';
+  pool.byId('a').active = 2;
+  const queued = pool.acquire('svc', new Set(), 1000);
+  const seen = [];
+  const unsubscribe = pool.onSlotFree(() => seen.push(pool.freeSlots('svc')));
+  pool.release(pool.byId('b'));
+  assert.equal((await queued).machine.id, 'b', 'the queued request takes the freed slot first');
+  assert.deepEqual(seen, [0]);
+  unsubscribe();
+  pool.release(pool.byId('b'));
+  assert.deepEqual(seen, [0], 'no calls after unsubscribe');
+});

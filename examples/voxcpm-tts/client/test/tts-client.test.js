@@ -5,8 +5,9 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { CHUNK, json, routerWithMachines, SAMPLE_TEXTS, service, servicesDoc, waitFor } from '../../../../router/test/helpers.js';
-import { CLIENT_NAME, voxcpmClient } from '../index.js';
+import { CLIENT_NAME, loadSamples, voxcpmClient } from '../index.js';
 import { InputError, loadTexts, MAX_TEXT_CHARS, parseLoad, parseSpeak, TEXTS_FILE } from '../tts-input.js';
+import { BACKLOG_SECONDS } from '../rate-load.js';
 
 const cleanup = [];
 after(async () => {
@@ -54,22 +55,6 @@ test('bad input gives 422, 400 and 413', async () => {
   assert.equal((await send(router, JSON.stringify({ text: 'x'.repeat(20000) }))).status, 413);
 });
 
-test('closed-loop load sends random sample texts from N users, and stops', async () => {
-  let n = 0;
-  const sequence = [0.1, 0.5, 0.9, 0.3, 0.7];
-  const { machines, router, client } = await setup([{}], () => sequence[n++ % sequence.length]);
-  const put = await send(router, JSON.stringify({ concurrency: 2 }), '/v1/load', 'PUT');
-  assert.equal(put.status, 200);
-  assert.equal((await json(put)).texts_available, 3);
-  await waitFor(() => machines[0].state.requests.length >= 10);
-  await send(router, JSON.stringify({ concurrency: 0 }), '/v1/load', 'PUT');
-  await waitFor(() => client.load.status().running === 0);
-  const texts = new Set(machines[0].state.requests.map(r => JSON.parse(r.body).target_text));
-  assert.ok(texts.size > 1 && [...texts].every(t => SAMPLE_TEXTS.includes(t)));
-  assert.equal(router.pool.machines[0].active, 0);
-  assert.equal(router.snapshot().clients[CLIENT_NAME].load.target, 0);
-});
-
 test('GET /v1/texts/random returns a sample line', async () => {
   const { router } = await setup([{}]);
   const body = await json(await fetch(`${router.base}/v1/texts/random`));
@@ -83,46 +68,63 @@ test('validation trims text and rejects bad fields; the bundled sample texts loa
     { text: 'hi', client_request_id: 'bad id' }, null, []]) {
     assert.throws(() => parseSpeak(bad), InputError, JSON.stringify(bad));
   }
-  assert.throws(() => parseLoad({ concurrency: 201 }), InputError);
-  assert.throws(() => parseLoad({ concurrency: 1, speakers: 2 }), InputError);
   const texts = loadTexts(TEXTS_FILE);
   assert.ok(texts.length >= 20 && texts.every(t => [...t].length <= 150 && [...t].length <= MAX_TEXT_CHARS));
 });
 
-test('rate-mode validation: rate and duration ranges, default 60 s', () => {
-  assert.deepEqual(parseLoad({ mode: 'burst', rate: 22 }), { mode: 'burst', rate: 22, durationS: 60 });
-  assert.deepEqual(parseLoad({ mode: 'paced', rate: 0, duration_s: 5 }), { mode: 'paced', rate: 0, durationS: 5 });
-  for (const bad of [{ mode: 'burst', rate: 101 }, { mode: 'burst', rate: 1.5 }, { mode: 'paced', rate: 1, duration_s: 0 },
-    { mode: 'paced', rate: 1, duration_s: 301 }, { mode: 'burst', rate: 1, concurrency: 2 }, { mode: 'nope', rate: 1 }]) {
+test('load validation: send or fill, rate 1 to 100, no other fields', () => {
+  assert.deepEqual(parseLoad({ mode: 'send', rate: 22 }), { mode: 'send', rate: 22 });
+  assert.deepEqual(parseLoad({ mode: 'fill', rate: 1 }), { mode: 'fill', rate: 1 });
+  for (const bad of [{ mode: 'send', rate: 101 }, { mode: 'send', rate: 0 }, { mode: 'fill', rate: 1.5 }, { rate: 5 },
+    { mode: 'fill', rate: 1, duration_s: 60 }, { mode: 'closed', concurrency: 2 }, { mode: 'burst', rate: 1 }]) {
     assert.throws(() => parseLoad(bad), InputError, JSON.stringify(bad));
   }
-  assert.equal(parseLoad({ concurrency: 1 }).mode, 'closed');
 });
 
-test('burst mode sends N requests per second with the sample texts in file order, then reports p99', async () => {
+const putLoad = (router, body) => send(router, JSON.stringify(body), '/v1/load', 'PUT');
+const stopLoad = router => fetch(`${router.base}/v1/load`, { method: 'DELETE' });
+
+test('send mode sends N requests per second in file order until stopped, then reports p99', async () => {
   const { machines, router, client } = await setup([{}]);
-  const put = await send(router, JSON.stringify({ mode: 'burst', rate: 3, duration_s: 2 }), '/v1/load', 'PUT');
-  assert.equal(put.status, 200);
-  await waitFor(() => client.load.status().run?.phase === 'done', 5000);
+  assert.equal((await putLoad(router, { mode: 'send', rate: 3 })).status, 200);
+  await waitFor(() => client.load.status().run?.sent >= 6, 5000);
+  assert.equal((await stopLoad(router)).status, 200);
+  await waitFor(() => client.load.status().run?.phase === 'stopped', 5000);
   const run = client.load.status().run;
-  assert.deepEqual([run.sent, run.completed, run.failed, run.scheduled], [6, 6, 0, 6]);
+  assert.deepEqual([run.sent, run.completed, run.failed], [6, 6, 0]);
   assert.ok(run.ttfb_ms.p99 != null && run.rtf.p99 != null && run.gpu_ttfb_ms.p99 != null && run.latency_ms.p99 != null);
-  assert.ok(run.wall_s >= 1, `wall ${run.wall_s}`);
   const sent = machines[0].state.requests.map(r => JSON.parse(r.body).target_text);
   assert.deepEqual(sent.sort(), [...SAMPLE_TEXTS, ...SAMPLE_TEXTS].sort());
 });
 
-test('starting a rate run stops closed-loop workers; rate 0 stops the run', async () => {
-  const { router, client } = await setup([{ chunkDelayMs: 50 }]);
-  await send(router, JSON.stringify({ concurrency: 2 }), '/v1/load', 'PUT');
-  await send(router, JSON.stringify({ mode: 'paced', rate: 5, duration_s: 30 }), '/v1/load', 'PUT');
-  await waitFor(() => client.load.status().running === 0);
-  assert.equal(client.load.status().target, 0);
-  await send(router, JSON.stringify({ mode: 'paced', rate: 0 }), '/v1/load', 'PUT');
-  await waitFor(() => client.load.status().run?.in_flight === 0);
+test('fill mode keeps the machine full without queueing in the router; stop drops the backlog', async () => {
+  const { router, client } = await setup([{ chunkDelayMs: 100 }]);   // limit 4 per machine, about 300 ms a request
+  let maxActive = 0;
+  const sampler = setInterval(() => { maxActive = Math.max(maxActive, router.pool.machines[0].active); }, 5);
+  await putLoad(router, { mode: 'fill', rate: 20 });
+  await waitFor(() => client.load.status().run?.completed >= 8, 5000);
+  const running = client.load.status().run;
+  assert.ok(running.backlog > 0, `backlog ${running.backlog}`);
+  assert.ok(running.backlog <= BACKLOG_SECONDS * 20);
+  await stopLoad(router);
+  await waitFor(() => client.load.status().run?.phase === 'stopped', 5000);
+  clearInterval(sampler);
   const run = client.load.status().run;
-  assert.equal(run.phase, 'stopped');
-  assert.ok(run.sent < 150, `sent ${run.sent}`);
+  assert.equal(maxActive, 4, 'never more than the machine limit in flight');
+  assert.equal(run.backlog, 0);
+  assert.equal(run.failed, 0);
+  assert.ok(run.steps.queue_ms.p99 < 5, `queue p99 ${run.steps.queue_ms.p99} ms`);
+  assert.equal(router.pool.queued(), 0);
+});
+
+test('a new start replaces the running run', async () => {
+  const { router, client } = await setup([{ chunkDelayMs: 50 }]);
+  await putLoad(router, { mode: 'send', rate: 2 });
+  await putLoad(router, { mode: 'fill', rate: 3 });
+  const run = client.load.status().run;
+  assert.deepEqual([run.mode, run.rate, run.phase], ['fill', 3, 'running']);
+  await stopLoad(router);
+  await waitFor(() => client.load.status().run?.phase === 'stopped', 5000);
 });
 
 const ENCODED = { prompt_latents_base64: 'AAAAAA==', feat_dim: 64, latents_dtype: 'float32', sample_rate: 16000, channels: 1 };
@@ -143,8 +145,10 @@ test('the same Play and load buttons work text only and with a reference voice',
 
   await (await send(router, JSON.stringify({ text: 'cloned' }))).arrayBuffer();
   assert.deepEqual(bodies().at(-1), { target_text: 'cloned', prompt_latents_base64: 'AAAAAA==', prompt_text: 'hello' });
-  await send(router, JSON.stringify({ mode: 'burst', rate: 2, duration_s: 1 }), '/v1/load', 'PUT');
-  await waitFor(() => client.load.status().run?.phase === 'done', 5000);
+  await putLoad(router, { mode: 'send', rate: 2 });
+  await waitFor(() => client.load.status().run?.completed >= 2, 5000);
+  await stopLoad(router);
+  await waitFor(() => client.load.status().run?.phase === 'stopped', 5000);
   assert.ok(bodies().slice(-2).every(b => b.prompt_latents_base64 === 'AAAAAA=='), 'load uses the voice too');
   assert.equal(router.snapshot().clients[CLIENT_NAME].voice.mode, 'voice');
 
@@ -167,10 +171,38 @@ test('a bad clip is 422; an encoder error is 502 and keeps the previous voice', 
   assert.deepEqual(await json(await fetch(`${router.base}/v1/voice`)), { mode: 'text' });
 });
 
-test('a per-second run reports p50 / p95 / p99 for every router mid step', async () => {
+test('the sample voice is encoded from the bundled clip and its transcript goes with every request', async () => {
+  const { machines, router } = await setup([encoder()]);
+  const { voice } = loadSamples();
+  const set = await send(router, JSON.stringify({ mode: 'sample' }), '/v1/voice');
+  assert.equal(set.status, 200);
+  assert.equal((await json(set)).mode, 'sample');
+  const encode = machines[0].state.requests.find(r => r.url === '/encode_latents');
+  assert.deepEqual(JSON.parse(encode.body), { wav_base64: voice.wavBase64, wav_format: 'flac' });
+  await (await send(router, JSON.stringify({ text: 'hello' }))).arrayBuffer();
+  const generate = machines[0].state.requests.filter(r => r.url === '/generate').at(-1);
+  assert.deepEqual(JSON.parse(generate.body), { target_text: 'hello', prompt_latents_base64: 'AAAAAA==', prompt_text: voice.prompt_text });
+  assert.equal((await send(router, JSON.stringify({ mode: 'sample', wav_base64: clip }), '/v1/voice')).status, 422);
+});
+
+test('GET /v1/samples lists the request samples; the sample clip is served for listening', async () => {
+  const { router } = await setup([{}]);
+  const body = await json(await fetch(`${router.base}/v1/samples`));
+  assert.deepEqual(body.samples.map(s => s.input), ['text', 'text + reference audio']);
+  for (const sample of body.samples) assert.ok(sample.requests.every(r => r.method === 'POST' && r.path.startsWith('/') && r.body));
+  assert.equal(body.voice.format, 'flac');
+  assert.equal(body.voice.wavBase64, undefined, 'the clip itself is not in the listing');
+  const clipResponse = await fetch(`${router.base}/v1/samples/voice`);
+  assert.equal(clipResponse.headers.get('content-type'), 'audio/flac');
+  assert.equal(Buffer.from(await clipResponse.arrayBuffer()).toString('base64'), loadSamples().voice.wavBase64);
+});
+
+test('a load run reports p50 / p95 / p99 for every router mid step', async () => {
   const { router, client } = await setup([{}]);
-  await send(router, JSON.stringify({ mode: 'paced', rate: 4, duration_s: 1 }), '/v1/load', 'PUT');
-  await waitFor(() => client.load.status().run?.phase === 'done', 5000);
+  await putLoad(router, { mode: 'fill', rate: 4 });
+  await waitFor(() => client.load.status().run?.completed >= 4, 5000);
+  await stopLoad(router);
+  await waitFor(() => client.load.status().run?.phase === 'stopped', 5000);
   const { steps } = client.load.status().run;
   assert.deepEqual(Object.keys(steps), ['queue_ms', 'select_ms', 'failover_ms', 'connect_ms', 'upstream_headers_ms',
     'upstream_ttfb_ms', 'first_byte_ms', 'stream_ms', 'total_ms']);

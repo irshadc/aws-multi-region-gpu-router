@@ -1,7 +1,7 @@
-// Per-second test (burst / paced) results: progress, throughput and p50 / p95 / p99 against the run targets.
+// Load run (send / fill) results: progress, throughput and p50 / p95 / p99 against the run targets.
 import { esc } from '/js/format.js';
 
-const MODE_LABELS = { burst: 'Send: N at once every second', paced: 'Fill: N spread over every second' };
+export const MODE_LABELS = { send: 'Send (benchmark)', fill: 'Fill (production style)' };
 const num = (value, digits = 0) => (value == null ? '—' : value.toFixed(digits));
 // Router mid steps (STEP_FIELDS in rate-load.js), in the order they happen.
 export const STEP_LABELS = {
@@ -15,19 +15,20 @@ export function createRateRun({ panel, title, stats, rows, steps = null }) {
   function render(run) {
     panel.hidden = !run;
     if (!run) return;
-    title.textContent = `Per-second test · ${MODE_LABELS[run.mode] ?? run.mode} · ${run.rate} req/s for ${run.duration_s} s · ${run.phase}`;
+    title.textContent = `${MODE_LABELS[run.mode] ?? run.mode} · ${run.rate} req/s · ${run.phase} · ${num(run.elapsed_s, 0)} s`;
     const stat = (label, value, cls = '') => `<div class="stat ${cls}">${esc(label)}<strong>${esc(value)}</strong></div>`;
-    const finished = run.phase === 'done' || (run.phase === 'stopped' && run.in_flight === 0);
+    const verdict = run.completed + run.failed === 0 ? '—' : run.passed ? 'Pass' : 'Fail';
     stats.innerHTML = [
-      stat('Sent', `${run.sent} / ${run.scheduled}`),
+      stat('Sent', run.sent),
+      stat('Sent / s', num(run.sent_per_s, 2)),
       stat('In flight', run.in_flight),
+      ...(run.mode === 'fill' ? [stat('Backlog', run.backlog), stat('Dropped', run.dropped, run.dropped ? 'bad' : '')] : []),
       stat('Completed', run.completed),
-      stat('Failed', run.failed, run.failed ? 'bad' : ''),
       stat('Completed / s', num(run.completed_per_s, 2)),
-      stat('Wall clock s', num(run.wall_s, 1)),
+      stat('Failed', run.failed, run.failed ? 'bad' : ''),
       stat('Audio mean s', num(run.audio_s_mean, 2)),
       stat('Chars mean', num(run.chars_mean)),
-      stat('Targets', finished ? (run.passed ? 'Pass' : 'Fail') : 'Running', finished ? (run.passed ? 'ok' : 'bad') : ''),
+      stat('Targets', verdict, verdict === 'Pass' ? 'ok' : verdict === 'Fail' ? 'bad' : ''),
     ].join('');
     const t = run.targets;
     const line = (label, metric, digits, target, limit) => {

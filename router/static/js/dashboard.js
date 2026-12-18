@@ -1,5 +1,6 @@
 // Wires telemetry (SSE), machine tiles, ASGs, limits, charts and tables. Test client panels (one per
 // plugged client, e.g. a TTS player) load from /clients/<name>/panel.js when the snapshot lists them.
+// Two tabs: Router and performance, and Benchmark (the client panels); the URL hash keeps the choice.
 import { createAsgs } from './asgs.js';
 import { signIn } from './auth.js';
 import { createCharts } from './charts.js';
@@ -18,6 +19,16 @@ const asgs = createAsgs({ rows: $('asg-rows'), machines: $('fleet-machine-rows')
   bulkInput: $('asg-bulk-desired'), bulkButton: $('asg-bulk-apply') });
 const limits = createLimits({ rows: $('limit-rows'), error: $('limit-error'), meta: $('limits-meta') });
 const stageClass = stage => (stage === 'completed' ? 'ok' : stage === 'failed' ? 'bad' : '');
+const VIEWS = ['router', 'benchmark'];
+
+function showView(name) {
+  const view = VIEWS.includes(name) ? name : VIEWS[0];
+  for (const tab of document.querySelectorAll('.tab')) tab.setAttribute('aria-selected', String(tab.dataset.view === view));
+  for (const id of VIEWS) $(`view-${id}`).hidden = id !== view;
+}
+for (const tab of document.querySelectorAll('.tab')) tab.addEventListener('click', () => { location.hash = tab.dataset.view; });
+window.addEventListener('hashchange', () => showView(location.hash.slice(1)));
+showView(location.hash.slice(1));
 
 // force: redraw a paused table (filter change, pause/resume); live events skip it while paused.
 function drawFeed(force = false) {
@@ -58,6 +69,7 @@ function drawTraffic(s) {
 
 // One panel per plugged client; its module default-exports mount(container) -> { update(clientSnapshot), onEvent(e) }.
 async function syncPanels(clients = {}) {
+  $('no-clients').hidden = Object.keys(clients).length > 0;
   for (const name of Object.keys(clients)) {
     if (state.panels.has(name)) continue;
     state.panels.set(name, null);

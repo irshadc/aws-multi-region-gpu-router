@@ -95,6 +95,8 @@ After deploying: `curl https://<dashboard-domain>/healthz` returns `{"data":{"st
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, layers, request and event flows, config documents, drain |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Prerequisites, `fleet.json`, each layer script, monitoring |
 | [examples/voxcpm-tts/README.md](examples/voxcpm-tts/README.md) | The VoxCPM2 TTS example: GPU setup, API, dashboard panel |
+| [examples/voxcpm-tts/client/samples/README.md](examples/voxcpm-tts/client/samples/README.md) | VoxCPM2 request samples: text → audio and text + audio → audio, with curl |
+| [examples/llm-chat/README.md](examples/llm-chat/README.md) | Docs-only LLM example (text → text) behind the same router |
 | [docs/architecture.drawio](docs/architecture.drawio) | Diagrams: deploy layers, request path, fleet discovery and drain |
 
 ## License

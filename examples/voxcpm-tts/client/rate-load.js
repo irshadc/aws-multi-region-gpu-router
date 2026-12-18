@@ -1,11 +1,15 @@
-// Open-loop runs: `rate` new requests every second for `durationS` seconds, then the in-flight ones
-// drain. A request never waits for earlier ones.
-//   burst: all `rate` requests start together at each second boundary.
-//   paced: the same `rate` per second, spread evenly (one every 1000 / rate ms).
+// Open-loop load at `rate` requests per second until stopped. A request never waits for earlier ones.
+//   send (benchmark): all `rate` requests start together at each second boundary, free machine or not.
+//   fill (production style): each second adds `rate` requests to a backlog; one leaves the backlog as soon
+//     as a machine slot is free, so requests never wait in the router queue. A backlog over
+//     BACKLOG_SECONDS x rate drops its oldest requests (counted as dropped).
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-export const RATE_MODES = ['burst', 'paced'];
+export const RATE_MODES = ['send', 'fill'];
+export const BACKLOG_SECONDS = 10;
+// Percentiles cover the latest completed requests (5 min at 100 req/s); counts cover the whole run.
+export const SUMMARY_WINDOW = 30000;
 
 // Nearest-rank percentile.
 export function percentile(values, p) {
@@ -30,20 +34,14 @@ const spread = (values, digits) => ({
 });
 const mean = values => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 
-// results: [{ ok, cancelled, chars, audioS, firstByteMs, gpuTtfbMs, totalMs }]. TTFB = first audio byte,
-// latency = last byte, RTF = latency / audio, continuation RTF = (latency - TTFB) / audio.
-export function summarize(results, wallS) {
-  const counted = results.filter(r => !r.cancelled);
-  const ok = counted.filter(r => r.ok);
+// ok: completed results [{ chars, audioS, firstByteMs, gpuTtfbMs, totalMs, timings }]. failed: failed count.
+// TTFB = first audio byte, latency = last byte, RTF = latency / audio, continuation RTF = (latency - TTFB) / audio.
+export function summarize(ok, failed) {
   const values = f => ok.map(f).filter(v => v != null && Number.isFinite(v));
   const withAudio = ok.filter(r => r.audioS > 0);
   const ttfb = spread(values(r => r.firstByteMs), 0);
   const rtf = spread(withAudio.map(r => r.totalMs / 1000 / r.audioS), 3);
   return {
-    completed: ok.length,
-    failed: counted.length - ok.length,
-    wall_s: round(wallS, 1),
-    completed_per_s: wallS > 0 ? round(ok.length / wallS, 2) : null,
     ttfb_ms: ttfb,
     gpu_ttfb_ms: spread(values(r => r.gpuTtfbMs), 0),
     latency_ms: spread(values(r => r.totalMs), 0),
@@ -53,67 +51,122 @@ export function summarize(results, wallS) {
     chars_mean: round(mean(ok.map(r => r.chars)), 0),
     // Router mid steps of completed requests, in request order (see STEP_FIELDS).
     steps: Object.fromEntries(STEP_FIELDS.map(f => [f, spread(values(r => r.timings?.[f]), 1)])),
-    passed: ok.length > 0 && counted.length === ok.length
-      && ttfb.p99 < TARGET_TTFB_P99_MS && rtf.p99 != null && rtf.p99 < TARGET_RTF_P99,
+    passed: ok.length > 0 && failed === 0 && ttfb.p99 < TARGET_TTFB_P99_MS && rtf.p99 != null && rtf.p99 < TARGET_RTF_P99,
   };
 }
 
 export class RateRun {
   // send(index) -> Promise<result>; it must settle (cancel() makes in-flight requests settle early).
-  constructor(send, { mode, rate, durationS }, { now = () => performance.now(), wait = sleep } = {}) {
-    Object.assign(this, { send, mode, rate, durationS, now, wait });
-    this.results = [];
+  // fill mode: freeSlots() -> slots free now; onSlotFree(listener) -> unsubscribe.
+  constructor(send, { mode, rate }, { now = () => performance.now(), wait = sleep, freeSlots = () => 0,
+    onSlotFree = () => () => {}, defer = setImmediate } = {}) {
+    Object.assign(this, { send, mode, rate, now, wait, freeSlots, onSlotFree, defer });
+    this.ok = [];
+    this.completed = 0;
+    this.failed = 0;
     this.pending = new Set();
     this.sent = 0;
-    this.phase = 'sending';
+    this.backlog = 0;
+    this.dropped = 0;
+    this.phase = 'running';
     this.stopped = false;
+    this.drainQueued = false;
     this.startedAt = null;
-    this.endedAt = null;
+    this.stoppedAt = null;
     this.cached = null;
   }
 
-  // Resolves when every request has settled.
+  // Resolves when the run is stopped and every request has settled.
   async start() {
     this.startedAt = this.now();
-    for (let sec = 0; sec < this.durationS && !this.stopped; sec += 1) {
-      for (let slot = 0; slot < this.rate && !this.stopped; slot += 1) {
-        const dueMs = sec * 1000 + (this.mode === 'paced' ? (slot * 1000) / this.rate : 0);
-        const delay = this.startedAt + dueMs - this.now();
+    const unsubscribe = this.mode === 'fill' ? this.onSlotFree(() => this.scheduleDrain()) : () => {};
+    try {
+      for (let sec = 0; !this.stopped; sec += 1) {
+        const delay = this.startedAt + sec * 1000 - this.now();
         if (delay > 0) await this.wait(delay);
-        if (!this.stopped) this.launch(sec * this.rate + slot);
+        if (this.stopped) break;
+        if (this.mode === 'send') this.sendBurst();
+        else this.addToBacklog();
       }
+    } finally {
+      unsubscribe();
     }
-    if (!this.stopped) this.phase = 'draining';
     await Promise.all(this.pending);
-    this.endedAt = this.now();
-    if (!this.stopped) this.phase = 'done';
-  }
-
-  launch(index) {
-    this.sent += 1;
-    const request = this.send(index).then(result => this.results.push(result), error => {
-      this.results.push({ ok: false, cancelled: false, error: String(error) });
-    }).finally(() => this.pending.delete(request));
-    this.pending.add(request);
-  }
-
-  stop() {
-    this.stopped = true;
     this.phase = 'stopped';
   }
 
-  status() {
-    const wallS = ((this.endedAt ?? this.now()) - this.startedAt) / 1000;
-    // Percentiles sort every result, so they are recomputed only when another request has finished.
-    if (this.cached?.count !== this.results.length) {
-      this.cached = { count: this.results.length, summary: summarize(this.results, wallS) };
+  sendBurst() {
+    for (let slot = 0; slot < this.rate && !this.stopped; slot += 1) this.launch();
+  }
+
+  addToBacklog() {
+    const limit = BACKLOG_SECONDS * this.rate;
+    this.backlog += this.rate;
+    if (this.backlog > limit) {
+      this.dropped += this.backlog - limit;
+      this.backlog = limit;
     }
-    const { completed } = this.cached.summary;
+    this.drain();
+  }
+
+  // Slot events arrive inside the router's release(); the drain runs right after it, once per batch of events.
+  scheduleDrain() {
+    if (this.drainQueued || this.stopped) return;
+    this.drainQueued = true;
+    this.defer(() => {
+      this.drainQueued = false;
+      this.drain();
+    });
+  }
+
+  // Each send takes its slot synchronously, so freeSlots() is current on every pass.
+  drain() {
+    while (!this.stopped && this.backlog > 0 && this.freeSlots() > 0) {
+      this.backlog -= 1;
+      this.launch();
+    }
+  }
+
+  launch() {
+    const index = this.sent;
+    this.sent += 1;
+    const request = this.send(index).then(result => this.record(result), error => this.record({ ok: false, error: String(error) }))
+      .finally(() => this.pending.delete(request));
+    this.pending.add(request);
+  }
+
+  record(result) {
+    if (result.cancelled) return;
+    if (!result.ok) {
+      this.failed += 1;
+      return;
+    }
+    this.completed += 1;
+    this.ok.push(result);
+    if (this.ok.length > SUMMARY_WINDOW) this.ok.splice(0, this.ok.length - SUMMARY_WINDOW);
+  }
+
+  // The backlog is dropped; in-flight requests finish.
+  stop() {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.backlog = 0;
+    this.stoppedAt = this.now();
+    this.phase = 'draining';
+  }
+
+  status() {
+    const elapsedS = ((this.stoppedAt ?? this.now()) - this.startedAt) / 1000;
+    // Percentiles sort every result, so they are recomputed only when another request has finished.
+    const settled = this.completed + this.failed;
+    if (this.cached?.settled !== settled) this.cached = { settled, summary: summarize(this.ok, this.failed) };
+    const perSecond = count => (elapsedS > 0 ? round(count / elapsedS, 2) : null);
     return {
-      mode: this.mode, rate: this.rate, duration_s: this.durationS, phase: this.phase,
-      sent: this.sent, in_flight: this.pending.size, scheduled: this.rate * this.durationS,
+      mode: this.mode, rate: this.rate, phase: this.phase, elapsed_s: round(elapsedS, 1),
+      sent: this.sent, in_flight: this.pending.size, backlog: this.backlog, dropped: this.dropped,
+      completed: this.completed, failed: this.failed, sent_per_s: perSecond(this.sent), completed_per_s: perSecond(this.completed),
       ...this.cached.summary,
-      wall_s: round(wallS, 1), completed_per_s: wallS > 0 ? round(completed / wallS, 2) : null,
+      summary_window: SUMMARY_WINDOW,
       targets: { ttfb_p99_ms: TARGET_TTFB_P99_MS, rtf_p99: TARGET_RTF_P99 },
     };
   }

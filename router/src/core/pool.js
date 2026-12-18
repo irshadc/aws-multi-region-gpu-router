@@ -20,7 +20,21 @@ export class MachinePool {
     this.machines = [];
     this.routers = 1;
     this.waiters = [];
+    this.slotListeners = new Set();
     this.regionStats = new Map();
+  }
+
+  // Free slots this router may still admit for a service, on machines that take traffic.
+  freeSlots(service) {
+    return this.machines.filter(m => m.service === service && m.takesTraffic())
+      .reduce((sum, m) => sum + Math.max(0, m.cap - m.active), 0);
+  }
+
+  // listener() runs after queued requests are served whenever a slot may have freed (a stream ended, a cap
+  // rose, a machine recovered). It runs inside release(), so it must defer real work. Returns unsubscribe.
+  onSlotFree(listener) {
+    this.slotListeners.add(listener);
+    return () => this.slotListeners.delete(listener);
   }
 
   // Several routers share each machine: this router admits its share of the service limit,
@@ -155,6 +169,7 @@ export class MachinePool {
       this.waiters.splice(index, 1);
       waiter.resolve({ machine, selectMs: round2(performance.now() - started) });
     }
+    for (const listener of this.slotListeners) listener();
   }
 
   markUnhealthy(machine, reason) {

@@ -23,7 +23,7 @@
   },
   "services": [
     {
-      "name": "voxcpm-tts",
+      "name": "tts-voxcpm",
       "port": 8000,
       "health": "/ready",
       "maxPerMachine": 128,
@@ -81,7 +81,7 @@
   ],
   "fleets": [
     {
-      "service": "voxcpm-tts",
+      "service": "tts-voxcpm",
       "region": "virginia",
       "types": {
         "g7.2xlarge": {
@@ -90,7 +90,7 @@
       }
     },
     {
-      "service": "voxcpm-tts",
+      "service": "tts-voxcpm",
       "region": "ohio",
       "types": {
         "g7e.2xlarge": {
@@ -99,7 +99,7 @@
       }
     },
     {
-      "service": "voxcpm-tts",
+      "service": "tts-voxcpm",
       "region": "frankfurt",
       "types": {
         "g7.2xlarge": {

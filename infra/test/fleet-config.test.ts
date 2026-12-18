@@ -141,7 +141,7 @@ test('event patterns: GPU regions forward exact names, the router region rule ma
 test('names come from the project prefix', () => {
   const n = names('my-router');
   expect([n.hubStack, n.routerStack, n.netStack('x'), n.fleetStack('x'), n.linkStack('x'), n.peerRoutesStack])
-    .toEqual(['MyRouterHub', 'MyRouterRouter', 'MyRouterNet-x', 'MyRouterFleet-x', 'MyRouterLink-x', 'MyRouterHubPeerRoutes']);
+    .toEqual(['MyRouterHub', 'MyRouterRouter', 'MyRouterNet-x', 'MyRouterFleet-x', 'MyRouterRouterLink-x', 'MyRouterHubPeerRoutes']);
   expect(n.createdAsg('ohio', 'tts', 'g7e.2xlarge')).toBe('my-router-ohio-tts-g7e');
   expect([n.regionsKey, n.servicesKey, n.poolsKey, n.drainKey]).toEqual(['config/regions.json', 'config/services.json', 'config/pools.json', 'state/drain']);
 });

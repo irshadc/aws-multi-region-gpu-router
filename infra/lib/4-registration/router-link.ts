@@ -1,4 +1,4 @@
-// Layer 4, every region with a registered ASG (<Prefix>Link-<key>). For each registered ASG, created by
+// Layer 4, every region with a registered ASG (<Prefix>RouterLink-<key>). For each registered ASG, created by
 // layer 3 or not:
 //   - a router-drain terminate lifecycle hook, so the router finishes running streams before scale-in;
 //   - router permission to act on exactly that ASG (complete the hook, protect instances, set sizes);

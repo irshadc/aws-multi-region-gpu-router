@@ -13,7 +13,7 @@ const MAX_CLIP_BYTES = 3 * 1024 * 1024;  // base64 grows it by a third; the rout
 
 const TEMPLATE = `
 <section class="panel panel-wide traffic" aria-labelledby="tts-title">
-  <h2 id="tts-title">VoxCPM2 TTS test client <span class="subtle">(service voxcpm-tts, through the generic proxy)</span></h2>
+  <h2 id="tts-title">VoxCPM2 TTS test client <span class="subtle">(service tts-voxcpm, through the generic proxy)</span></h2>
   <div class="traffic-controls">
     <label class="field"><span>Load mode</span>
       <select data-el="mode">

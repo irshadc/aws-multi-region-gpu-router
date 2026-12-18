@@ -2,7 +2,7 @@
 // FastAPI server (deployment/app): POST /generate { target_text } streams MP3 (zero-shot voice).
 import { readFileSync } from 'node:fs';
 
-export const TTS_SERVICE = 'voxcpm-tts';
+export const TTS_SERVICE = 'tts-voxcpm';
 export const TTS_PATH = '/generate';
 export const MP3_KBPS = 64;                // NANOVLLM_MP3_BITRATE_KBPS in fleet.json host.env (server default 192)
 export const MAX_TEXT_CHARS = 1000;

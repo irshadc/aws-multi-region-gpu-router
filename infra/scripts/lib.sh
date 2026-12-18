@@ -44,6 +44,23 @@ stack_exists() {  # <region> <stack>
 
 # CDK_OUT gives a script its own synth folder so two layer scripts can deploy at the same time.
 cdk_deploy() { npx cdk deploy "$@" --require-approval never --output "${CDK_OUT:-cdk.out}"; }
+# DRY_RUN=1: create the change set without executing it, print every change with its replacement flag,
+# then delete the change set. Stack outputs the next steps read are unchanged.
+if [[ "${DRY_RUN:-0}" == 1 ]]; then
+  cdk_deploy() {  # <stack> <context...>
+    local stack="$1" region
+    npx cdk deploy "$@" --require-approval never --no-execute --change-set-name dry-run --output "${CDK_OUT:-cdk.out}" > /dev/null
+    region="$(npx cdk ls --long "$@" --output "${CDK_OUT:-cdk.out}" 2>/dev/null | awk '/region:/ {print $2; exit}')"
+    say "DRY RUN $stack ($region): action resource type replacement"
+    aws cloudformation describe-change-set --region "$region" --stack-name "$stack" --change-set-name dry-run \
+      --query 'Changes[].ResourceChange.[Action,LogicalResourceId,ResourceType,Replacement]' --output text 2>&1 | sed 's/^/   /'
+    # For every change that may replace its resource: which property, and whether that property itself replaces it.
+    aws cloudformation describe-change-set --region "$region" --stack-name "$stack" --change-set-name dry-run \
+      --query "Changes[?ResourceChange.Replacement!='False' && ResourceChange.Action=='Modify'].ResourceChange.[LogicalResourceId,Details[].[Target.Name,Target.RequiresRecreation,Evaluation]]" \
+      --output text 2>&1 | sed 's/^/     detail: /'
+    aws cloudformation delete-change-set --region "$region" --stack-name "$stack" --change-set-name dry-run 2>/dev/null || true
+  }
+fi
 
 # A saved resource must still exist; otherwise stop so it is never silently recreated.
 check_saved() {  # <region> <kind: vpc|sg|pcx> <state var>

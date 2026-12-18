@@ -41,7 +41,7 @@ Before an instance terminates, its ASG holds it in `Terminating:Wait`. Each rout
 Call a service through the router with a Cognito ID token from the router's user pool (the dashboard uses a session cookie instead):
 
 ```bash
-curl -N -X POST "https://<dashboard-domain>/v1/svc/voxcpm-tts/generate" \
+curl -N -X POST "https://<dashboard-domain>/v1/svc/tts-voxcpm/generate" \
   -H 'content-type: application/json' -H "authorization: Bearer $ID_TOKEN" \
   -d '{"target_text": "Hello from the router."}' -o hello.mp3
 ```
@@ -72,7 +72,7 @@ cd infra && npm ci
 scripts/1-deploy-network.sh all
 scripts/2-deploy-router.sh
 scripts/3-deploy-fleet.sh ohio
-scripts/4-register-asg.sh ohio gpu-router-ohio-voxcpm-tts-g7e voxcpm-tts
+scripts/4-register-asg.sh ohio gpu-router-ohio-tts-voxcpm-g7e tts-voxcpm
 ```
 
 Then open the dashboard URL the router script prints, set the ASG's desired size to 1, and watch the machine go from `probing` to `healthy`.

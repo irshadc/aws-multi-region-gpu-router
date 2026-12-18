@@ -13,7 +13,7 @@ after(async () => {
   for (const fn of cleanup.reverse()) await fn();
 });
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const services = servicesDoc([service({ name: 'voxcpm-tts', port: 8000 })]);
+const services = servicesDoc([service({ name: 'tts-voxcpm', port: 8000 })]);
 
 async function setup(behaviors, random = () => 0) {
   const result = await routerWithMachines(behaviors, { cleanup, services,
@@ -24,7 +24,7 @@ async function setup(behaviors, random = () => 0) {
 const send = (router, body, route = '/v1/tts', method = 'POST') =>
   fetch(`${router.base}${route}`, { method, headers: { 'content-type': 'application/json' }, body });
 
-test('POST /v1/tts sends { target_text } to /generate of voxcpm-tts and streams the reply', async () => {
+test('POST /v1/tts sends { target_text } to /generate of tts-voxcpm and streams the reply', async () => {
   const { machines, router } = await setup([{}]);
   const response = await send(router, JSON.stringify({ text: ' hello there ', client_request_id: 'req-00000001' }));
   assert.equal(response.status, 200);
@@ -35,7 +35,7 @@ test('POST /v1/tts sends { target_text } to /generate of voxcpm-tts and streams 
   assert.deepEqual(JSON.parse(seen.body), { target_text: 'hello there' });
   await waitFor(() => router.proxy.recent.get('req-00000001'));
   const record = router.proxy.recent.get('req-00000001');
-  assert.deepEqual([record.outcome, record.source, record.service, record.chars], ['completed', 'browser', 'voxcpm-tts', 11]);
+  assert.deepEqual([record.outcome, record.source, record.service, record.chars], ['completed', 'browser', 'tts-voxcpm', 11]);
 });
 
 test('GET /v1/tts streams for native audio elements; the upstream content type passes through', async () => {

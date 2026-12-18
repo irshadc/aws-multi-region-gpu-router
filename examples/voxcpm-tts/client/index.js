@@ -1,4 +1,4 @@
-// VoxCPM2 TTS test client for the router dashboard, built on the generic proxy for service voxcpm-tts:
+// VoxCPM2 TTS test client for the router dashboard, built on the generic proxy for service tts-voxcpm:
 //   POST /v1/tts         { text }    streams MP3 (GET with ?text= for <audio src>)
 //   GET|PUT /v1/load                 closed-loop users or N requests per second (burst / paced)
 //   GET|POST /v1/voice               text only, or a reference voice every request then uses

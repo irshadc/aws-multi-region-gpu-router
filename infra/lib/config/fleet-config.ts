@@ -5,7 +5,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 export const REPO_ROOT = path.join(__dirname, '..', '..', '..');
-export const FLEET_FILE = path.join(__dirname, '..', '..', 'fleet.json');
+// FLEET_FILE=<path> points every stack and script at another fleet file (one per deployment).
+export const FLEET_FILE = process.env.FLEET_FILE ? path.resolve(process.env.FLEET_FILE) : path.join(__dirname, '..', '..', 'fleet.json');
 export const MAX_GROUP_SIZE = 10;
 export const MAX_ROUTERS = 20;
 const PROJECT_PATTERN = /^[a-z][a-z0-9-]{1,14}[a-z0-9]$/;

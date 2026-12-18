@@ -39,7 +39,7 @@ No load balancer or CloudFront sits in front of any GPU. Each GPU security group
 | 1 | Network | `<Prefix>Hub`, `<Prefix>Net-<region>`, `<Prefix>HubPeerRoutes` | `infra/lib/1-network/` | `scripts/1-deploy-network.sh` | Once, then per new Region |
 | 2 | Router | `<Prefix>Router` | `infra/lib/2-router/` | `scripts/2-deploy-router.sh` | Once |
 | 3 | Fleet (optional) | `<Prefix>Fleet-<region>` | `infra/lib/3-fleet/` | `scripts/3-deploy-fleet.sh` | Per Region with a fleet |
-| 4 | Registration | `<Prefix>Link-<region>` + `config/pools.json` | `infra/lib/4-registration/` | `scripts/4-register-asg.sh` | Per ASG |
+| 4 | Registration | `<Prefix>RouterLink-<region>` + `config/pools.json` | `infra/lib/4-registration/` | `scripts/4-register-asg.sh` | Per ASG |
 
 `<Prefix>` is `fleet.json` `project.name` in PascalCase (`gpu-router` gives `GpuRouterHub`). Each layer reads only the stack outputs of the layers before it, passed as CDK context by its script. Stacks use the legacy synthesizer, so no CDK bootstrap is needed.
 
@@ -124,9 +124,9 @@ sequenceDiagram
 | Role | Stack | Allows |
 |---|---|---|
 | Router role | `<Prefix>Router` | `s3:GetObject` on `config/*`, `router/*`, `state/drain/*`; `s3:PutObject` on `config/services.json`, `state/drain/*`; `s3:ListBucket` on `state/drain/`; read-only ASG, EC2 and peering describes; SSM Session Manager |
-| Router ASG control (per Region) | `<Prefix>Link-<region>` | `CompleteLifecycleAction`, `SetInstanceProtection`, `UpdateAutoScalingGroup` on exactly the registered ASGs, attached to the router role |
+| Router ASG control (per Region) | `<Prefix>RouterLink-<region>` | `CompleteLifecycleAction`, `SetInstanceProtection`, `UpdateAutoScalingGroup` on exactly the registered ASGs, attached to the router role |
 | Events role | `<Prefix>Router` | `events:InvokeApiDestination` on the router's API destination |
-| Forward role | `<Prefix>Link-<region>` | `events:PutEvents` on the router Region default bus |
+| Forward role | `<Prefix>RouterLink-<region>` | `events:PutEvents` on the router Region default bus |
 | Machine role | `<Prefix>Fleet-<region>` | `s3:GetObject` on `gpu/*`; SSM Session Manager |
 
 ## Behavioral Notes

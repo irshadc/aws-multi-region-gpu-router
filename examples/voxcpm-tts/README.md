@@ -18,7 +18,7 @@ Serves `openbmb/VoxCPM2` with [nanovllm-voxcpm](https://github.com/irshadc/nanov
 
 ```json
 {
-  "name": "voxcpm-tts", "port": 8000, "health": "/ready", "maxPerMachine": 128, "firstByteTargetMs": 300,
+  "name": "tts-voxcpm", "port": 8000, "health": "/ready", "maxPerMachine": 128, "firstByteTargetMs": 300,
   "limits": { "g7.2xlarge": 25, "g7e.2xlarge": 40 },
   "host": {
     "setupScript": "examples/voxcpm-tts/gpu-setup.sh",
@@ -43,14 +43,14 @@ The limits are starting points. Find your own by raising a limit on the dashboar
 The server's API (from nanovllm-voxcpm `deployment/`):
 
 ```bash
-curl -N -X POST "https://<dashboard-domain>/v1/svc/voxcpm-tts/generate" \
+curl -N -X POST "https://<dashboard-domain>/v1/svc/tts-voxcpm/generate" \
   -H 'content-type: application/json' -H "authorization: Bearer $ID_TOKEN" \
   -d '{"target_text": "Hello from the router."}' -o hello.mp3
 ```
 
 The response streams MP3 at 64 kbps (`NANOVLLM_MP3_BITRATE_KBPS`). `GET /ready` returns 200 once the engine is loaded.
 
-To speak in a given voice, first encode a reference clip with `POST /v1/svc/voxcpm-tts/encode_latents`
+To speak in a given voice, first encode a reference clip with `POST /v1/svc/tts-voxcpm/encode_latents`
 (`{"wav_base64": "...", "wav_format": "wav"}`), then send its `prompt_latents_base64` and the clip's
 transcript as `prompt_text` with every `/generate` request.
 

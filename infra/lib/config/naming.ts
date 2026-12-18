@@ -36,7 +36,7 @@ export function names(prefix: string): Names {
     routerStack: `${stack}Router`,
     netStack: key => `${stack}Net-${key}`,
     fleetStack: key => `${stack}Fleet-${key}`,
-    linkStack: key => `${stack}Link-${key}`,
+    linkStack: key => `${stack}RouterLink-${key}`,
     configKey: 'config',
     regionsKey: 'config/regions.json',
     servicesKey: 'config/services.json',

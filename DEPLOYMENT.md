@@ -41,8 +41,8 @@ None. Account-specific values (VPC IDs, subnet IDs, bucket name, generated token
 | `services[]` | `name`, `port`, `health`, `maxPerMachine`, `firstByteTargetMs`, `limits` | What the router routes to; `limits` per instance type |
 | `services[].host` | `setupScript`, `ami`, `rootVolumeGb`, `env` | Only for services layer 3 builds machines for |
 | `regions[]` | `{ "key": "ohio", "region": "us-east-2", "priority": 10, "network": { "mode": "new", "cidr": "10.62.0.0/16" } }` | Network `hub` (router Region only), `new` or `existing` with `vpcId`, `subnetIds` |
-| `fleets[]` | `{ "service": "voxcpm-tts", "region": "ohio", "types": { "g7e.2xlarge": { "max": 2 } } }` | ASGs layer 3 creates |
-| `registrations[]` | `{ "region": "ohio", "asg": "...", "service": "voxcpm-tts" }` | ASGs the router uses; written by `4-register-asg.sh` |
+| `fleets[]` | `{ "service": "tts-voxcpm", "region": "ohio", "types": { "g7e.2xlarge": { "max": 2 } } }` | ASGs layer 3 creates |
+| `registrations[]` | `{ "region": "ohio", "asg": "...", "service": "tts-voxcpm" }` | ASGs the router uses; written by `4-register-asg.sh` |
 
 CIDRs must not overlap. `cd infra && npx jest test/fleet-config.test.ts` validates the file without AWS calls.
 
@@ -86,6 +86,11 @@ Run the layers in order from `infra/`. Every script is safe to re-run.
 | 4 | `scripts/4-register-asg.sh <region> <asg> <service>` | Registers any ASG: drain hook, router permission, event forwarding, then `config/pools.json`. The router picks it up within 15 s |
 
 `scripts/deploy-all.sh` runs steps 1 to 3 and re-applies every registration in `fleet.json`.
+
+| Option | Effect |
+|---|---|
+| `DRY_RUN=1` | Each stack gets a change set that is listed (action, resource, replacement, and which property would force a replacement) and deleted, not executed. Run it before updating a live deployment |
+| `FLEET_FILE=<path>` | Use another fleet file, for example one per deployment, instead of `infra/fleet.json` |
 
 Create a dashboard user (the user pool allows admin-created users only):
 
